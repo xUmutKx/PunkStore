@@ -15,13 +15,30 @@ android {
         versionCode = 89
         versionName = "0.89"
     }
+    val signingStoreFile = rootProject.file("app/release.keystore")
+    val signingStorePassword = providers.environmentVariable("ANDROID_STORE_PASSWORD").orNull
+    val signingKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+    val signingKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+    signingConfigs {
+        create("stableRelease") {
+            storeFile = signingStoreFile
+            storePassword = signingStorePassword
+            keyAlias = signingKeyAlias
+            keyPassword = signingKeyPassword
+        }
+    }
     buildTypes {
         release {
             // shrinking removes the unused part of the icon set and the libraries (the APK was about three times as big); names are kept (see proguard-rules.pro)
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (
+                signingStoreFile.isFile &&
+                !signingStorePassword.isNullOrBlank() &&
+                !signingKeyAlias.isNullOrBlank() &&
+                !signingKeyPassword.isNullOrBlank()
+            ) signingConfigs.getByName("stableRelease") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
