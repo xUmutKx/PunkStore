@@ -17,13 +17,6 @@ class SourceDiscoveryTest {
     }
 
     @Test
-    fun recognizesMorpheHelperReleaseApksAndIgnoresDebugBuilds() {
-        assertEquals(true, GitHubRepo.curated.any { it.first == "rushiranpise/helper-for-morphe" })
-        assertEquals(false, GitHubRepo.isDebugApk("apk-download-helper-v7.1.0.apk"))
-        assertEquals(true, GitHubRepo.isDebugApk("apk-download-helper-v7.1.0-debug.apk"))
-    }
-
-    @Test
     fun sourceEntryAcceptsObtainiumWrappedForgeSources() {
         assertEquals("ob:owner/project", sourceEntry("ob:owner/project"))
         assertEquals("ob:gl:group/subproject", sourceEntry("ob:gl:group/subproject"))
@@ -42,6 +35,7 @@ class SourceDiscoveryTest {
     fun equalInstalledAndAvailableVersionNamesDoNotOfferAnUpdate() {
         assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "1.2.3"))
         assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "v1.2.3"))
+        assertEquals(false, hasCatalogUpdate(100, "1.2", 101, "1.2.0"))
         assertEquals(true, hasCatalogUpdate(100, "1.2.3", 101, "1.2.4"))
     }
 

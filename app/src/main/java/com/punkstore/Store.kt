@@ -38,7 +38,10 @@ enum class Design(val steam: Boolean) { STEAM(true), STEAM2013(true), STEAM2006(
 
 class Store(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("punk", Context.MODE_PRIVATE)
-    init { GitHubRepo.cache = prefs }
+    init {
+        GitHubRepo.cache = prefs
+        prefs.edit().remove("gh_rushiranpise/helper-for-morphe").apply()
+    }
 
     // Ayarlar
     var design by mutableStateOf(runCatching { Design.valueOf(prefs.getString("design", "STEAM")!!) }.getOrDefault(Design.STEAM))
@@ -226,21 +229,22 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (!force && System.currentTimeMillis() - lastCheck < intervalH * 3600_000L) return
         checking = true
         viewModelScope.launch {
-            val ctx = getApplication<Application>()
-            if (FdroidRepo.cacheAgeMs(ctx) > 6 * 3600_000L) runCatching { fdroid = FdroidRepo.refresh(ctx) { } }
-            runCatching {
-                val mine = installed.keys.filter { k -> fdroid.none { it.pkg == k } && !k.startsWith("com.android.") && !k.startsWith("android") }
-                mine.chunked(40).forEach { addPlay(PlayRepo.details(ctx, it)) }
+            try {
+                val ctx = getApplication<Application>()
+                if (FdroidRepo.cacheAgeMs(ctx) > 6 * 3600_000L) runCatching { fdroid = FdroidRepo.refresh(ctx) { } }
+                runCatching {
+                    val mine = installed.keys.filter { k -> fdroid.none { it.pkg == k } && !k.startsWith("com.android.") && !k.startsWith("android") }
+                    mine.chunked(40).forEach { addPlay(PlayRepo.details(ctx, it)) }
+                }
+                runCatching { selfUpdate = Updater.checkSelf(ctx, installed[ctx.packageName] ?: 0L) }
+                lastCheck = System.currentTimeMillis(); prefs.edit().putLong("lastCheck", lastCheck).apply()
+                val n = updateCount + (if (selfUpdate != null) 1 else 0)
+                prefs.edit().putInt("updates_n", n).apply(); PunkWidgets.refresh(ctx)
+                if (n > 0 && autoCheck && n != prefs.getInt("notified", 0)) { Updater.notify(ctx, n); prefs.edit().putInt("notified", n).apply() }
+                if (n == 0) prefs.edit().putInt("notified", 0).apply()
+            } finally {
+                checking = false
             }
-            runCatching { selfUpdate = Updater.checkSelf(ctx, installed[ctx.packageName] ?: 0L) }
-            // my own apps on GitHub (Pulse and the rest) are looked at again too, so a new release shows as an update
-            runCatching { GitHubRepo.mine().also { PunkWidgets.save(ctx, it) }.forEach(::putGithubItem) }
-            lastCheck = System.currentTimeMillis(); prefs.edit().putLong("lastCheck", lastCheck).apply()
-            checking = false
-            val n = updateCount + (if (selfUpdate != null) 1 else 0)
-            prefs.edit().putInt("updates_n", n).apply(); PunkWidgets.refresh(ctx)
-            if (n > 0 && autoCheck && n != prefs.getInt("notified", 0)) { Updater.notify(ctx, n); prefs.edit().putInt("notified", n).apply() }
-            if (n == 0) prefs.edit().putInt("notified", 0).apply()
         }
     }
 
@@ -583,6 +587,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val busy = mutableStateMapOf<String, Float>()
     val installed = mutableStateMapOf<String, Long>()
     private val installedVersionNames = mutableStateMapOf<String, String>()
+    private var installedRefreshPending = false
     val dl = DownloadQueue(this)
     var localApps by mutableStateOf<List<AppItem>>(emptyList()); private set
     private var localJob: kotlinx.coroutines.Job? = null
@@ -601,8 +606,10 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (fdroid.isEmpty() || FdroidRepo.cacheAgeMs(app) > 24 * 3600_000L) refresh()
         }
         loadExtra()
-        GitHubRepo.saved().forEach(::putGithubItem)   // saved GitHub copies show at once
-        loadGithubSources()
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { GitHubRepo.saved() }
+            saved.forEach(::putGithubItem)
+        }
         loadMore()
         refreshInstalled()
         loadPlay()
@@ -728,19 +735,26 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshInstalled() {
-        if (installedRefreshJob?.isActive == true) return
+        if (installedRefreshJob?.isActive == true) {
+            installedRefreshPending = true
+            return
+        }
+        installedRefreshPending = false
         installedRefreshJob = viewModelScope.launch {
             try {
-                val now = withContext(Dispatchers.IO) {
-                    getApplication<Application>().packageManager.getInstalledPackages(0)
-                }
-                val codes = now.associate { it.packageName to it.longVersionCode }
-                val names = now.associate { it.packageName to it.versionName.orEmpty() }
-                installed.keys.retainAll(codes.keys)
-                installed.putAll(codes)
-                installedVersionNames.keys.retainAll(names.keys)
-                installedVersionNames.putAll(names)
-                loadLocal()
+                do {
+                    installedRefreshPending = false
+                    val now = withContext(Dispatchers.IO) {
+                        getApplication<Application>().packageManager.getInstalledPackages(0)
+                    }
+                    val codes = now.associate { it.packageName to it.longVersionCode }
+                    val names = now.associate { it.packageName to it.versionName.orEmpty() }
+                    installed.keys.retainAll(codes.keys)
+                    installed.putAll(codes)
+                    installedVersionNames.keys.retainAll(names.keys)
+                    installedVersionNames.putAll(names)
+                    loadLocal()
+                } while (installedRefreshPending)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -771,8 +785,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun hasUpdate(a: AppItem): Boolean {
         if (a.pkg in ignored) return false
         val code = installed[a.pkg]
+        val installedName = installedVersionNames[a.pkg] ?: runCatching {
+            getApplication<Application>().packageManager.getPackageInfo(a.pkg, 0).versionName.orEmpty()
+        }.getOrDefault("")
         val namedUpdate = code?.let {
-            hasCatalogUpdate(it, installedVersionNames[a.pkg].orEmpty(), a.versionCode, a.versionName)
+            hasCatalogUpdate(it, installedName, a.versionCode, a.versionName)
         } == true
         return namedUpdate || ghUpdate(a)
     }

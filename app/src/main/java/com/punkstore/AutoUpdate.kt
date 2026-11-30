@@ -55,13 +55,20 @@ object AutoUpdate {
                 }.let { todo.addAll(it) }
             }
         }
-        // my apps on GitHub (Pulse and the others) that are installed and have a newer release; Punk Store itself goes last
+        // Check the configured GitHub/GitLab release sources, then the developer's own apps.
         runCatching {
             val pkgName = c.packageName
-            GitHubRepo.mine().also { PunkWidgets.save(c, it) }.forEach { a ->
-                val real = GitHubRepo.knownReal(a.pkg.removePrefix("gh:")) ?: prefs(c).getString("ghreal_${a.pkg}", null) ?: return@forEach
-                if (a.pkg in ignored || real in ignored || todo.any { it.pkg == a.pkg }) return@forEach
-                val cur = installed[real]?.let { runCatching { pm.getPackageInfo(real, 0).versionName }.getOrNull() } ?: return@forEach
+            val extra = (prefs(c).getString("ghExtra", "") ?: "").split(',').filter { it.isNotBlank() }
+            val mine = GitHubRepo.mine()
+            PunkWidgets.save(c, mine)
+            (GitHubRepo.curatedItems(extra) + mine).forEach { a ->
+                if (a.source !in setOf("GITHUB", "GITLAB", "CODEBERG", "OBTAINIUM")) return@forEach
+                val real = GitHubRepo.knownReal(a.pkg.removePrefix("gh:"))
+                    ?: prefs(c).getString("ghreal_${a.pkg}", null)
+                    ?: a.pkg.takeUnless(::isForgePkg)
+                    ?: return@forEach
+                if (a.pkg in ignored || real in ignored || todo.any { it.pkg == a.pkg || it.pkg == real }) return@forEach
+                val cur = installedPackages[real]?.versionName ?: return@forEach
                 if (Updater.isNewer(a.versionName, cur)) { if (real == pkgName) selfLast = a else todo.add(a) }
             }
         }

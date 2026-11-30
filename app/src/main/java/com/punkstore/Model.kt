@@ -50,9 +50,17 @@ internal fun hasCatalogUpdate(
     availableVersionCode: Long,
     availableVersionName: String,
 ): Boolean {
-    val availableName = availableVersionName.trim().removePrefix("v").removePrefix("V")
-    val installedName = installedVersionName.trim().removePrefix("v").removePrefix("V")
-    if (availableName.isNotBlank() && availableName == installedName) return false
+    fun normalizedVersion(value: String): List<Int>? {
+        val text = value.trim().removePrefix("v").removePrefix("V")
+        if (!text.matches(Regex("""\d+(?:\.\d+)*"""))) return null
+        return text.split('.').mapNotNull { it.toIntOrNull() }.toMutableList().apply {
+            while (size > 1 && last() == 0) removeAt(lastIndex)
+        }
+    }
+    val availableName = normalizedVersion(availableVersionName)
+    val installedName = normalizedVersion(installedVersionName)
+    if (availableVersionName.isNotBlank() && availableName != null && availableName == installedName) return false
+    if (availableVersionName.isNotBlank() && availableVersionName.trim().removePrefix("v").removePrefix("V") == installedVersionName.trim().removePrefix("v").removePrefix("V")) return false
     return availableVersionCode > installedVersionCode
 }
 
