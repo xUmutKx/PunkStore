@@ -220,7 +220,7 @@ fun Tag(text: String, s: Store) {
 
 /** Liste satırı: Steam'de kapsül gibi, Material'de kart gibi. */
 @Composable
-fun AppRow(s: Store, a: AppItem, onOpen: (String) -> Unit) {
+fun AppRow(s: Store, a: AppItem, onOpen: (String) -> Unit, showSource: Boolean = true) {
     val st = s.design.steam
     val ctx = LocalContext.current
     Row(
@@ -236,8 +236,7 @@ fun AppRow(s: Store, a: AppItem, onOpen: (String) -> Unit) {
             Text(a.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (st) Color.White else MaterialTheme.colorScheme.onSurface)
             Text(a.summary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (a.categories.isNotEmpty()) Row(Modifier.padding(top = 4.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { a.categories.take(1).forEach { Tag(I18n.category(it), s) } }
-            // where it comes from, under each result
-            Box(Modifier.padding(top = 4.dp)) { SourceTag(a.source) }
+            if (showSource) Box(Modifier.padding(top = 4.dp)) { SourceTag(a.source) }
         }
         Spacer(Modifier.width(8.dp))
         if (s.isInstalled(a)) IconButton({ s.uninstall(ctx, a.pkg) }, Modifier.size(36.dp)) {

@@ -12,8 +12,8 @@ android {
         applicationId = "com.punkstore.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 80
-        versionName = "0.80"
+        versionCode = 81
+        versionName = "0.81"
     }
     buildTypes {
         release {
@@ -49,4 +49,5 @@ dependencies {
     implementation("com.gitlab.AuroraOSS:gplayapi:3.6.3")
     // the delivery data of Play (its compressed files) is read directly: its protobuf classes have to be on the compile path too (gplayapi keeps them to run time)
     implementation("com.google.protobuf:protobuf-javalite:4.34.1")
+    testImplementation("junit:junit:4.13.2")
 }

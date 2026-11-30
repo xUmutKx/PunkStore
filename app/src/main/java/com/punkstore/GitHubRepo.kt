@@ -61,6 +61,12 @@ object GitHubRepo {
         if (!r.isSuccessful) null else Json.parseToJsonElement(r.body!!.string())
     }
 
+    private fun getText(url: String): String? = runCatching {
+        http.newCall(Request.Builder().url(url).header("User-Agent", "PunkStore").build()).execute().use { r ->
+            if (r.isSuccessful) r.body?.string() else null
+        }
+    }.getOrNull()
+
     private fun JsonElement?.s(k: String) = (this as? JsonObject)?.get(k)?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** The package names of my own apps, so the store knows they are installed and when they are old without having to be told once. */
@@ -79,11 +85,31 @@ object GitHubRepo {
             ?: apks.firstOrNull()
     }
 
-    /** A source entry as the person typed it: "owner/repo" (GitHub), "gl:group/project" (GitLab) or "cb:owner/repo" (Codeberg). */
+    /** A source entry as typed: a GitHub repo, "gl:" / "cb:" forge repo, or an "ob:" Obtainium-tracked GitHub/GitLab/Codeberg repo. */
     suspend fun itemAny(entry: String, group: String): AppItem? = when {
         entry.startsWith("gl:") -> ForgeRepo.item(Forge.GITLAB, entry.removePrefix("gl:"), group)
         entry.startsWith("cb:") -> ForgeRepo.item(Forge.CODEBERG, entry.removePrefix("cb:"), group)
+        entry.startsWith("ob:gl:") -> ForgeRepo.item(Forge.GITLAB, entry.removePrefix("ob:gl:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
+        entry.startsWith("ob:cb:") -> ForgeRepo.item(Forge.CODEBERG, entry.removePrefix("ob:cb:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
+        entry.startsWith("ob:") -> item(entry.removePrefix("ob:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
         else -> item(entry, group)
+    }
+
+    internal fun packageIdIn(text: String): String? {
+        val packageId = """[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"""
+        val marker = Regex("""(?i)(?:package(?:\s+name|\s+id)?|applicationId|app\s+id)\s*(?:[:=]\s*|\s+|\(\s*)["'`]?($packageId)""")
+        return marker.find(text)?.groupValues?.get(1)
+    }
+
+    private fun discoverPackageId(full: String, branch: String, releaseBody: String, description: String): String? {
+        packageIdIn("$releaseBody\n$description")?.let { return it }
+        val paths = listOf("app/build.gradle.kts", "app/build.gradle", "build.gradle.kts", "build.gradle", "app/src/main/AndroidManifest.xml", "README.md")
+        for (path in paths) {
+            val ref = java.net.URLEncoder.encode(branch.ifBlank { "HEAD" }, "UTF-8")
+            val text = getText("https://raw.githubusercontent.com/$full/$ref/$path") ?: continue
+            packageIdIn(text)?.let { return it }
+        }
+        return null
     }
 
     suspend fun item(full: String, group: String, repoJson: JsonElement? = null): AppItem? = withContext(Dispatchers.IO) {
@@ -93,8 +119,9 @@ object GitHubRepo {
             val apk = pickApk(rel["assets"]?.jsonArray ?: JsonArray(emptyList())) ?: return@runCatching null
             val repo = repoJson ?: get("https://api.github.com/repos/$full")
             val name = displayName(full, repo.s("name").ifBlank { full.substringAfter('/') })
+            val packageId = discoverPackageId(full, repo.s("default_branch"), rel.s("body"), repo.s("description"))
             AppItem(
-                pkg = "gh:$full", name = name, summary = repo.s("description"),
+                pkg = packageId ?: "gh:$full", name = name, summary = repo.s("description"),
                 description = repo.s("description") + "\n\n" + rel.s("body").take(1500),
                 icon = "https://github.com/${full.substringBefore('/')}.png?size=128", categories = listOf(group), tags = listOf("GitHub", group),
                 updated = runCatching { java.time.Instant.parse(rel.s("published_at")).toEpochMilli() }.getOrDefault(0L),
@@ -102,6 +129,7 @@ object GitHubRepo {
                 apkUrl = apk.s("browser_download_url"), apkSize = apk["size"]?.jsonPrimitive?.longOrNull ?: 0L,
                 versionName = rel.s("tag_name"), web = "https://github.com/$full", source = "GITHUB", developer = full.substringBefore('/'),
                 installs = (apk["download_count"]?.jsonPrimitive?.longOrNull ?: 0L).let { if (it > 0) "$it downloads" else "" },
+                extra = mapOf("repo" to full),
             ).also { remember(full, it) }
         }.getOrElse { cached(full) }
     }
@@ -214,7 +242,7 @@ fun UmutKScreen(s: Store, onOpen: (String) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { s.loadGithub() }
     var sel by remember { mutableStateOf<MyApp?>(null) }
     androidx.activity.compose.BackHandler(sel != null) { sel = null }
-    val mine = s.ghMap.values.filter { it.categories.firstOrNull() == "by UmutK" && myApps.none { m -> m.repo.equals(it.pkg.removePrefix("gh:"), true) } }.sortedByDescending { it.updated }
+    val mine = s.ghMap.values.filter { it.categories.firstOrNull() == "by UmutK" && myApps.none { m -> m.repo.equals(it.extra["repo"] ?: it.pkg.removePrefix("gh:"), true) } }.sortedByDescending { it.updated }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxSize().background(Steam.bg)) {
         Row(Modifier.fillMaxWidth().background(Steam.topBrush).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -249,7 +277,7 @@ fun UmutKScreen(s: Store, onOpen: (String) -> Unit, onBack: () -> Unit) {
                 item { SteamSection(t("Uygulamalarım", "My apps") + if (s.ghLoading) "  ·  " + t("yükleniyor…", "loading…") else "") }
                 items(myApps, key = { it.name }) { a ->
                     // an app with a release opens like any other app (install, update, open); without one, its README card
-                    val gh = s.ghMap.values.firstOrNull { it.pkg.removePrefix("gh:").equals(a.repo, true) }
+                    val gh = s.ghMap.values.firstOrNull { (it.extra["repo"] ?: it.pkg.removePrefix("gh:")).equals(a.repo, true) }
                     Row(Modifier.fillMaxWidth().clickable { if (gh != null) onOpen(gh.pkg) else sel = a }.padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         MyIcon(a, 52)
                         Column(Modifier.padding(start = 12.dp).weight(1f)) {
@@ -282,7 +310,7 @@ fun GithubSourcesList(s: Store, onOpen: (String) -> Unit) {
         item {
             SteamSection(t("Kaynak ekle", "Add a source"))
             Row(Modifier.padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.OutlinedTextField(adding, { adding = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("owner/repo · gitlab.com/… · codeberg.org/…") })
+                androidx.compose.material3.OutlinedTextField(adding, { adding = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("owner/repo · gitlab.com/… · ob:owner/repo") })
                 Text(t("Ekle", "Add"), Modifier.padding(start = 8.dp).clip(RoundedCornerShape(4.dp)).background(Steam.btn).clickable { sourceEntry(adding)?.let { e -> s.addGithub(e); adding = "" } }.padding(horizontal = 16.dp, vertical = 14.dp), color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
             }
             if (s.ghExtra.isNotEmpty()) Text(t("Eklediklerin: ", "Yours: ") + s.ghExtra.joinToString(", "), Modifier.padding(16.dp, 0.dp), color = Steam.dim, fontSize = 12.sp)

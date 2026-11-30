@@ -43,6 +43,11 @@ fun forgeOf(web: String): Pair<Forge, String>? {
 /** What a person typed to add a source -> the entry the store keeps: "owner/repo" (GitHub), "gl:group/project", "cb:owner/repo"; null when it is none of these. */
 fun sourceEntry(text: String): String? {
     val x = text.trim()
+    if (x.startsWith("ob:", true)) {
+        val source = x.substringAfter(':')
+        val normalized = sourceEntry(source) ?: return null
+        return "ob:" + normalized
+    }
     forgeOf(x)?.let { (f, full) -> return if (f == Forge.GITHUB) full else f.prefix + full }
     return x.takeIf { Regex("[\\w.-]+/[\\w.-]+").matches(it) || Regex("(gl:|cb:)[\\w.-]+(/[\\w.-]+)+").matches(it) }
 }
@@ -146,12 +151,13 @@ object ForgeRepo {
         val apks = rel.assets.filter { it.name.endsWith(".apk", true) || it.url.substringBefore('?').endsWith(".apk", true) }
         val apk = apks.firstOrNull { a -> abis.any { norm(a.name).contains(it) } }
             ?: apks.firstOrNull { a -> tokens.none { norm(a.name).contains(it) } || norm(a.name).contains("universal") } ?: apks.first()
+        val packageId = GitHubRepo.packageIdIn(rel.body + "\n" + info.description + "\n" + info.readme)
         AppItem(
-            pkg = forge.prefix + full, name = full.substringAfterLast('/').replace('-', ' ').replace('_', ' ').trim(), summary = info.description,
+            pkg = packageId ?: forge.prefix + full, name = full.substringAfterLast('/').replace('-', ' ').replace('_', ' ').trim(), summary = info.description,
             description = info.description + "\n\n" + rel.body.take(1500), categories = listOf(group), tags = listOf(forge.label, group),
             license = info.license, apkUrl = apk.url, apkSize = apk.size, versionName = rel.tag, source = forge.source,
             developer = full.substringBefore('/'), installs = if (apk.downloads > 0) "${apk.downloads} downloads" else "",
-            web = "https://${forge.host}/$full",
+            web = "https://${forge.host}/$full", extra = mapOf("repo" to full),
         )
     }
 }

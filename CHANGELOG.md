@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.81
+- App pages check known sources for installable APKs and default to the Punk Store download/install queue; the source alternatives stay collapsed, with favicon icons and website fallbacks only when no downloadable result is available.
+- GitHub, GitLab and Obtainium-configured release results use declared Android package IDs to join the same app across repositories instead of appearing as unrelated apps.
+- External links now open through Android's default browser. AMOLED black is available across designs and enabled by default on new installs.
+- Steam games are enabled by default; source labels are hidden on search results while source choices remain on app pages.
+
 ## 0.80
 - An APK downloaded from a store's page in the in-app browser (Uptodown, APKPure, APKMirror, APKCombo, TapTap ... once their check for people is passed) goes into Punk Store's own download queue: fetched, checked and installed like the others, its real package read from the file. Other files open in the phone's own app.
 - TapTap is among the stores on an app's page.

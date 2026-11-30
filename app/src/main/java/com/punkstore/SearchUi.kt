@@ -3,15 +3,14 @@ package com.punkstore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -25,20 +24,39 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 
-/** Where a result comes from: a small dot in the source's colour and its name. */
+private fun sourceFavicon(source: String) = when (source) {
+    "PLAY" -> "play.google.com"
+    "FDROID" -> "f-droid.org"
+    "APTOIDE" -> "aptoide.com"
+    "GITHUB" -> "github.com"
+    "GITLAB" -> "gitlab.com"
+    "CODEBERG" -> "codeberg.org"
+    "OBTAINIUM" -> "obtainium.imranr.dev"
+    "STEAM" -> "store.steampowered.com"
+    else -> null
+}
+
+/** Source mark and name; the icon is fetched from the source's own host. */
 @Composable
 fun SourceTag(source: String, color: Color = Steam.dim) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(sourceColor(source)))
-        Spacer(Modifier.width(5.dp))
+        val host = sourceFavicon(source)
+        if (host != null) {
+            AsyncImage("https://www.google.com/s2/favicons?domain=$host&sz=64", sourceName(source),
+                Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(sourceColor(source)))
+        } else {
+            Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(sourceColor(source)))
+        }
+        Spacer(Modifier.width(6.dp))
         Text(sourceName(source), color = color, fontSize = 11.sp, maxLines = 1)
     }
 }
 
 /**
- * The sources of an app, on its page: every store that has it (Google Play, F-Droid and its repositories, Aptoide, GitHub ...), each with its
- * version and size, picked with one tap (that source's file is fetched); then the stores opened in the browser (Uptodown, APKPure, APKMirror, APKCombo).
+ * A compact default source row with optional alternatives. The normal tap downloads the first
+ * source that actually has an APK; opening the row is only needed to pick another provider.
  */
 @Composable
 fun SourcesRow(s: Store, a: AppItem) {
@@ -46,23 +64,67 @@ fun SourcesRow(s: Store, a: AppItem) {
     val ctx = LocalContext.current
     var list by remember(a.pkg) { mutableStateOf(listOf(a)) }
     var busy by remember(a.pkg) { mutableStateOf(true) }
-    LaunchedEffect(a.pkg) { list = (listOf(a) + s.sourcesOf(a.pkg)).distinctBy { it.source }; busy = false }
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(t("Kaynaklar", "Sources") + if (busy) "  …" else "", color = Steam.dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            list.forEach { it ->
-                val shown = it.source == a.source
-                Column(Modifier.clip(RoundedCornerShape(6.dp)).background(if (shown) Steam.blue.copy(alpha = .25f) else Steam.card)
-                    .border(1.dp, if (shown) Steam.blue else Color.Transparent, RoundedCornerShape(6.dp))
-                    .clickable { s.getOrUpdate(it, ctx) }.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    SourceTag(it.source, Color.White)
-                    Text(listOf(it.versionName.take(14), sizeText(it.apkSize)).filter { v -> v.isNotBlank() }.joinToString(" · ").ifBlank { t("Yükle", "Get") }, color = Steam.dim, fontSize = 11.sp, maxLines = 1)
+    var expanded by remember(a.pkg) { mutableStateOf(false) }
+    LaunchedEffect(a.pkg) {
+        list = (listOf(a) + s.sourcesOf(a.pkg))
+            .distinctBy { "${it.source}:${it.apkUrl.ifBlank { it.pkg }}" }
+        busy = false
+    }
+    val available = list.filter { it.hasDownloadableApk }
+    val preferred = available.firstOrNull() ?: a
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp)
+            .clip(RoundedCornerShape(5.dp)).background(Steam.box)
+            .clickable(enabled = preferred.hasDownloadableApk) { s.getOrUpdate(preferred, ctx) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SourceTag(preferred.source, Color.White)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            when {
+                busy -> t("Kaynaklar aranıyor…", "Checking sources…")
+                available.isEmpty() -> t("İndirilebilir kaynak yok", "No downloadable source")
+                available.size == 1 -> t("İndir", "Download")
+                else -> t("${available.size} indirme kaynağı", "${available.size} download sources")
+            },
+            Modifier.weight(1f), color = Steam.dim, fontSize = 12.sp, maxLines = 1,
+        )
+        if (available.isNotEmpty()) {
+            Text(listOf(preferred.versionName, sizeText(preferred.apkSize)).filter { it.isNotBlank() }.joinToString(" · "),
+                color = Steam.dim, fontSize = 11.sp, maxLines = 1)
+        }
+        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null,
+            Modifier.clickable { expanded = !expanded }.padding(start = 8.dp).size(18.dp), tint = Steam.dim)
+    }
+    if (expanded) {
+        Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            available.forEach { source ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Steam.card)
+                        .clickable { s.getOrUpdate(source, ctx) }.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SourceTag(source.source, Color.White)
+                    Spacer(Modifier.weight(1f))
+                    Text(listOf(source.versionName, sizeText(source.apkSize)).filter { it.isNotBlank() }.joinToString(" · "),
+                        color = Steam.dim, fontSize = 11.sp, maxLines = 1)
                 }
             }
-            WebStores.all.forEach { w ->
-                Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Steam.card).clickable { Browser.open(w.url(a)) }.padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.OpenInBrowser, null, tint = Steam.dim, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(5.dp))
-                    Text(w.name, color = Color.White, fontSize = 12.sp)
+            if (available.isEmpty()) {
+                WebStores.all.forEach { web ->
+                    val host = android.net.Uri.parse(web.url(a)).host
+                    Row(
+                        Modifier.fillMaxWidth().clickable { Browser.open(web.url(a)) }.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (host != null) {
+                            AsyncImage("https://www.google.com/s2/favicons?domain=$host&sz=64", web.name,
+                                Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(web.name, color = Steam.link, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -107,7 +169,7 @@ fun SteamFilterPanel(s: Store, res: List<AppItem>, onDismiss: () -> Unit) {
                 }
                 Block(t("Kaynağa göre daralt", "Narrow by source"), true) {
                     val counts = res.groupingBy { s.srcKey(it.source) }.eachCount()
-                    listOf("PLAY", "FDROID", "APTOIDE", "GITHUB", "STEAM").forEach { k ->
+                    listOf("PLAY", "FDROID", "APTOIDE", "GITHUB", "OBTAINIUM", "STEAM").forEach { k ->
                         Tick(sourceName(k), k in f.sources, counts[k] ?: 0) { on -> f = f.copy(sources = if (on) f.sources + k else f.sources - k) }
                     }
                 }

@@ -307,10 +307,11 @@ fun SettingsScreen(s: Store, onGoogleLogin: () -> Unit = {}, onAbout: () -> Unit
             }
         }
         if (s.design == Design.MATERIAL) {
-            SectionTitle(t("Material You seçenekleri", "Material You options"), s, Modifier.padding(0.dp))
+            SectionTitle(t("Tema seçenekleri", "Theme options"), s, Modifier.padding(0.dp))
             Row(verticalAlignment = Alignment.CenterVertically) { Text(t("Koyu tema", "Dark theme"), Modifier.weight(1f)); Switch(s.dark || s.amoled, { s.changeDark(it); if (!it) s.changeAmoled(false) }) }
-            Row(verticalAlignment = Alignment.CenterVertically) { Text(t("AMOLED siyah", "AMOLED black"), Modifier.weight(1f)); Switch(s.amoled, { s.changeAmoled(it) }) }
         }
+        if (s.design != Design.MATERIAL) SectionTitle(t("Tema seçenekleri", "Theme options"), s, Modifier.padding(0.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) { Text(t("AMOLED siyah", "AMOLED black"), Modifier.weight(1f)); Switch(s.amoled, { s.changeAmoled(it) }) }
         SectionTitle(t("Dil", "Language"), s, Modifier.padding(0.dp))
         listOf(LangPref.EN to "English", LangPref.TR to "Türkçe", LangPref.AUTO to t("Telefonun dili", "Device language")).forEach { (p, title) ->
             Row(Modifier.fillMaxWidth().clickable { s.changeLang(p) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

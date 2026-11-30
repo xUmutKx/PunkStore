@@ -64,7 +64,7 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
             }
             Text(t("${st.res.size} sonuç eşleşti.", "${st.res.size} results match your search."), Modifier.padding(14.dp, 12.dp), color = Color.White, fontSize = 14.sp)
             if (st.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp), color = Steam.blue)
-            LazyColumn { items(st.res, key = { it.pkg }) { AppRow(s, it, onOpen) } }
+            LazyColumn { items(st.res, key = { it.pkg }) { AppRow(s, it, onOpen, showSource = false) } }
         }
         if (filterOpen) SteamFilterPanel(s, st.res) { filterOpen = false }
         return
@@ -98,10 +98,7 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
                         Row(Modifier.fillMaxWidth().clickable { onOpen(a.pkg) }.padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Capsule(a, Modifier.width(92.dp).height(43.dp), 30, 3)
                             Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(a.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                SourceTag(a.source)
-                            }
+                            Text(a.name, Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(a.price.ifBlank { t("Ücretsiz", "Free") }, color = if (a.discount > 0) Steam.greenB else Color.White, fontSize = 13.sp)
                         }
                     }
@@ -110,10 +107,7 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
                         Row(Modifier.fillMaxWidth().clickable { s.noteSearch(q); onOpen(a.pkg) }.padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Capsule(a, Modifier.width(92.dp).height(43.dp), 30, 3)
                             Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(a.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                SourceTag(a.source)
-                            }
+                            Text(a.name, Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(a.price.ifBlank { t("Ücretsiz", "Free") }, color = if (a.discount > 0) Steam.greenB else Color.White, fontSize = 13.sp)
                         }
                     }

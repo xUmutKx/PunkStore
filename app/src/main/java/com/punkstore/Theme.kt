@@ -35,16 +35,30 @@ val PAL_2006 = Pal(Color(0xFF4C5844), Color(0xFF3E4637), Color(0xFF5A6A50), Colo
 object Steam {
     var pal by mutableStateOf(PAL_MODERN)
     var material by mutableStateOf(false)
-    val bg get() = pal.bg; val panel get() = pal.panel; val panel2 get() = pal.panel2; val card get() = pal.card
+    var amoled by mutableStateOf(false)
+    val bg get() = if (amoled) Color.Black else pal.bg
+    val panel get() = if (amoled) Color(0xFF080808) else pal.panel
+    val panel2 get() = if (amoled) Color(0xFF121212) else pal.panel2
+    val card get() = if (amoled) Color(0xFF080808) else pal.card
     val blue get() = pal.blue; val text get() = pal.text; val dim get() = pal.dim
-    val top get() = pal.top; val topEnd get() = pal.topEnd; val row get() = pal.row; val btn get() = pal.btn; val link get() = pal.link
+    val top get() = if (amoled) Color.Black else pal.top
+    val topEnd get() = if (amoled) Color.Black else pal.topEnd
+    val row get() = if (amoled) Color(0xFF090909) else pal.row
+    val btn get() = if (amoled) Color(0xFF171717) else pal.btn
+    val link get() = pal.link
     val greenA get() = pal.greenA; val greenB get() = pal.greenB; val hero get() = pal.hero; val corner get() = pal.corner
     val priceBg = Color(0xFF4C6B22)
     /** 2006 teması: sivri köşeli, kabartma (bevel) kenarlı */
     val bevel get() = pal === PAL_2006
-    val panelGrad get() = pal.pGrad; val edgeHi get() = pal.edgeHi; val edgeLo get() = pal.edgeLo; val glossy get() = pal.glossy; val carbon get() = pal.carbon; val topAccent get() = pal.topAccent
-    val detailBg get() = pal.detailBg ?: pal.bg; val box get() = pal.box ?: pal.panel; val buy get() = pal.buy ?: listOf(pal.panel2, pal.panel); val wish get() = pal.wish ?: pal.panel2
-    val topBrush get() = Brush.verticalGradient(listOf(top, topEnd))
+    val panelGrad get() = if (amoled) listOf(Color.Black, Color(0xFF080808)) else pal.pGrad
+    val edgeHi get() = if (amoled) Color(0xFF181818) else pal.edgeHi
+    val edgeLo get() = if (amoled) Color.Black else pal.edgeLo
+    val glossy get() = pal.glossy; val carbon get() = pal.carbon; val topAccent get() = if (amoled) Color(0xFF202020) else pal.topAccent
+    val detailBg get() = if (amoled) Color.Black else pal.detailBg ?: pal.bg
+    val box get() = if (amoled) Color(0xFF080808) else pal.box ?: pal.panel
+    val buy get() = if (amoled) listOf(Color(0xFF101010), Color(0xFF101010)) else pal.buy ?: listOf(pal.panel2, pal.panel)
+    val wish get() = if (amoled) Color(0xFF0C0C0C) else pal.wish ?: pal.panel2
+    val topBrush get() = Brush.verticalGradient(if (amoled) listOf(Color.Black, Color.Black) else listOf(top, topEnd))
 }
 
 private fun steamScheme() = darkColorScheme(

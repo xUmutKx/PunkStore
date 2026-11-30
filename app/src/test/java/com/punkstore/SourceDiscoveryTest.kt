@@ -1,0 +1,31 @@
+package com.punkstore
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SourceDiscoveryTest {
+    @Test
+    fun extractsExplicitPackageIdsFromReleaseNotes() {
+        assertEquals("org.example.reader", GitHubRepo.packageIdIn("Package name: org.example.reader"))
+        assertEquals("org.example.reader", GitHubRepo.packageIdIn("applicationId=org.example.reader"))
+        assertEquals("org.example.reader", GitHubRepo.packageIdIn("""applicationId "org.example.reader""""))
+        assertEquals("org.example.reader", GitHubRepo.packageIdIn("""<manifest package="org.example.reader">"""))
+        assertNull(GitHubRepo.packageIdIn("Release includes org.example.reader and version 1.2"))
+    }
+
+    @Test
+    fun sourceEntryAcceptsObtainiumWrappedForgeSources() {
+        assertEquals("ob:owner/project", sourceEntry("ob:owner/project"))
+        assertEquals("ob:gl:group/subproject", sourceEntry("ob:gl:group/subproject"))
+        assertEquals("gl:group/subproject", sourceEntry("https://gitlab.com/group/subproject/-/releases"))
+        assertNull(sourceEntry("ob:not-a-project"))
+    }
+
+    @Test
+    fun downloadAvailabilityIncludesPlayAndDirectApks() {
+        assertEquals(true, AppItem("org.example.app", "Example", source = "PLAY").hasDownloadableApk)
+        assertEquals(true, AppItem("org.example.app", "Example", source = "GITHUB", apkUrl = "https://example.test/app.apk").hasDownloadableApk)
+        assertEquals(false, AppItem("org.example.app", "Example", source = "GITHUB").hasDownloadableApk)
+    }
+}

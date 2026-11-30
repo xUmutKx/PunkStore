@@ -41,10 +41,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     // Ayarlar
     var design by mutableStateOf(runCatching { Design.valueOf(prefs.getString("design", "STEAM")!!) }.getOrDefault(Design.STEAM))
         private set
-    var amoled by mutableStateOf(prefs.getBoolean("amoled", false)); private set
+    var amoled by mutableStateOf(prefs.getBoolean("amoled", true)); private set
     var dark by mutableStateOf(prefs.getBoolean("dark", true)); private set
     fun changeDesign(d: Design) { design = d; Steam.pal = palFor(d); Steam.material = !d.steam; prefs.edit().putString("design", d.name).apply() }
-    fun changeAmoled(v: Boolean) { amoled = v; prefs.edit().putBoolean("amoled", v).apply() }
+    fun changeAmoled(v: Boolean) { amoled = v; Steam.amoled = v; prefs.edit().putBoolean("amoled", v).apply() }
     fun changeDark(v: Boolean) { dark = v; prefs.edit().putBoolean("dark", v).apply() }
     fun changeLang(p: LangPref) { I18n.pref = p; prefs.edit().putString("lang", p.name).apply() }
 
@@ -197,7 +197,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val tasteTop: List<String> get() = taste.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(5).map { it.key }
 
     // Güncelleme denetimi
-    val updateCount: Int get() = apps.count { isInstalled(it) && hasUpdate(it) } + ghMap.values.count { isInstalled(it) && hasUpdate(it) }
+    val updateCount: Int get() = (apps + ghMap.values).groupBy { it.pkg }.values.count { sources -> sources.any { isInstalled(it) && hasUpdate(it) } }
     var selfUpdate by mutableStateOf<AppItem?>(null); private set
     var checking by mutableStateOf(false); private set
     var lastCheck by mutableStateOf(prefs.getLong("lastCheck", 0L)); private set
@@ -218,7 +218,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             runCatching { selfUpdate = Updater.checkSelf(ctx, installed[ctx.packageName] ?: 0L) }
             // my own apps on GitHub (Pulse and the rest) are looked at again too, so a new release shows as an update
-            runCatching { GitHubRepo.mine().also { PunkWidgets.save(ctx, it) }.forEach { ghMap[it.pkg] = it } }
+            runCatching { GitHubRepo.mine().also { PunkWidgets.save(ctx, it) }.forEach(::putGithubItem) }
             lastCheck = System.currentTimeMillis(); prefs.edit().putLong("lastCheck", lastCheck).apply()
             checking = false
             val n = updateCount + (if (selfUpdate != null) 1 else 0)
@@ -231,6 +231,21 @@ class Store(app: Application) : AndroidViewModel(app) {
     // ---- Steam Mağaza (genel API) ----
     val steamMap = mutableStateMapOf<String, AppItem>()
     val ghMap = mutableStateMapOf<String, AppItem>()
+    private fun githubItemKey(item: AppItem): String {
+        val repo = item.extra["repo"] ?: forgeOf(item.web)?.second ?: item.pkg
+        return "${item.pkg}|${item.source}|$repo"
+    }
+    private fun putGithubItem(item: AppItem) {
+        val repo = item.extra["repo"] ?: forgeOf(item.web)?.second ?: item.pkg
+        ghMap.filterValues { existing ->
+            existing.pkg != item.pkg && existing.source == item.source &&
+                (existing.extra["repo"] ?: forgeOf(existing.web)?.second ?: existing.pkg) == repo
+        }.keys.forEach { ghMap.remove(it) }
+        ghMap[githubItemKey(item)] = item
+    }
+    fun rememberSourceItem(item: AppItem) {
+        if (item.source in setOf("GITHUB", "GITLAB", "CODEBERG", "OBTAINIUM")) putGithubItem(item)
+    }
     var ghLoading by mutableStateOf(false); private set
     var ghExtra by mutableStateOf((prefs.getString("ghExtra", "") ?: "").split(',').filter { it.isNotBlank() }); private set
     private var ghSrcLoaded = false
@@ -238,32 +253,32 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun loadGithub() {
         if (ghLoading || ghMineLoaded) return
         ghLoading = true
-        viewModelScope.launch { runCatching { GitHubRepo.mine().forEach { ghMap[it.pkg] = it }; ghMineLoaded = true }; ghLoading = false }
+        viewModelScope.launch { runCatching { GitHubRepo.mine().forEach(::putGithubItem); ghMineLoaded = true }; ghLoading = false }
     }
     /** Reload button: ask GitHub again for my apps and the sources. */
     fun reloadGithub() {
         if (ghLoading) return
         ghLoading = true
         viewModelScope.launch {
-            runCatching { GitHubRepo.mine().forEach { ghMap[it.pkg] = it } }
-            if (ghSrcLoaded) runCatching { GitHubRepo.curatedItems(ghExtra).forEach { ghMap[it.pkg] = it } }
+            runCatching { GitHubRepo.mine().forEach(::putGithubItem) }
+            if (ghSrcLoaded) runCatching { GitHubRepo.curatedItems(ghExtra).forEach(::putGithubItem) }
             ghLoading = false
         }
     }
     fun loadGithubSources() {
         if (ghLoading || ghSrcLoaded) return
         ghLoading = true; ghSrcLoaded = true
-        viewModelScope.launch { runCatching { GitHubRepo.curatedItems(ghExtra).forEach { ghMap[it.pkg] = it } }; ghLoading = false }
+        viewModelScope.launch { runCatching { GitHubRepo.curatedItems(ghExtra).forEach(::putGithubItem) }; ghLoading = false }
     }
     fun addGithub(full: String) {
         ghExtra = (ghExtra + full).distinct(); prefs.edit().putString("ghExtra", ghExtra.joinToString(",")).apply()
-        viewModelScope.launch { GitHubRepo.itemAny(full, "Added by you")?.let { ghMap[it.pkg] = it } }
+        viewModelScope.launch { GitHubRepo.itemAny(full, "Added by you")?.let(::putGithubItem) }
     }
     var tabOrder by mutableStateOf((prefs.getString("tabOrder", "") ?: "").split(',').mapNotNull { n -> Tab.values().firstOrNull { it.name == n } }); private set
     fun orderedTabs(): List<Tab> { val all = Tab.values().filter { it.bottom }; return (tabOrder.filter { it in all } + all.filter { it !in tabOrder }) }
     fun moveTab(t: Tab, d: Int) { val l = orderedTabs().toMutableList(); val i = l.indexOf(t); val j = i + d; if (i < 0 || j !in l.indices) return; l.removeAt(i); l.add(j, t); tabOrder = l; prefs.edit().putString("tabOrder", l.joinToString(",") { it.name }).apply() }
-    /** Steam games in the store (lists, search, discover, library): off by default, the app works as a plain app store. */
-    var showSteam by mutableStateOf(prefs.getBoolean("showSteam", false)); private set
+    /** Steam games in the store (lists, search, discover, library): enabled by default. */
+    var showSteam by mutableStateOf(prefs.getBoolean("showSteam", true)); private set
     fun changeShowSteam(v: Boolean) { showSteam = v; prefs.edit().putBoolean("showSteam", v).apply(); if (v) loadSteamStore() }
     // ---- SteamDB account calculator (default source for the Steam profile data; can be switched off) ----
     var steamDbOn by mutableStateOf(prefs.getBoolean("steamDbOn", true)); private set
@@ -534,7 +549,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         PlayRepo.customDispenser = dispenser
         // a signed-in Google account is brought up in the background at start, so the first Play list does not wait for the sign-in
         viewModelScope.launch(Dispatchers.IO) { if (PlayRepo.googleEmail(app) != null) runCatching { PlayRepo.session(app) } }
-        Steam.pal = palFor(design); Steam.material = !design.steam
+        Steam.pal = palFor(design); Steam.material = !design.steam; Steam.amoled = amoled
         I18n.pref = runCatching { LangPref.valueOf(prefs.getString("lang", "EN")!!) }.getOrDefault(LangPref.EN)
         // the big catalogue cache is read off the main thread so the first screen shows at once
         viewModelScope.launch {
@@ -542,7 +557,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (fdroid.isEmpty() || FdroidRepo.cacheAgeMs(app) > 24 * 3600_000L) refresh()
         }
         loadExtra()
-        GitHubRepo.saved().forEach { ghMap[it.pkg] = it }   // saved GitHub copies show at once
+        GitHubRepo.saved().forEach(::putGithubItem)   // saved GitHub copies show at once
         loadMore()
         refreshInstalled()
         loadPlay()
@@ -578,7 +593,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val items = runCatching { AwesomeRepo.all(getApplication()) }.getOrDefault(emptyList())
             // curated entries and my own apps (real release info) win over a bare list entry
-            ghMap.putAll(items.filter { it.pkg !in ghMap }.associateBy { it.pkg })
+            items.forEach { item ->
+                if (githubItemKey(item) !in ghMap) putGithubItem(item)
+            }
         }
     }
 
@@ -694,12 +711,12 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun hasUpdate(a: AppItem) = a.pkg !in ignored && (installed[a.pkg]?.let { it < a.versionCode } == true || ghUpdate(a))
     /** A GitHub app (mine included: Pulse) that is installed and whose latest release tag is newer than the installed version name. Punk Store itself is handled by selfUpdate. */
     private fun ghUpdate(a: AppItem): Boolean {
-        if (a.source != "GITHUB" && a.source != "GITLAB" && a.source != "CODEBERG") return false
+        if (a.source != "GITHUB" && a.source != "GITLAB" && a.source != "CODEBERG" && a.source != "OBTAINIUM") return false
         val real = ghReal(a.pkg)
         if (isForgePkg(real) || real == getApplication<Application>().packageName || !installed.containsKey(real)) return false
         return runCatching { Updater.isNewer(a.versionName, getApplication<Application>().packageManager.getPackageInfo(real, 0).versionName.orEmpty()) }.getOrDefault(false)
     }
-    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap[pkg] ?: aptoideMap[pkg]
+    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg]
 
     /** The group of a source in the filters (GitHub, GitLab and Codeberg are one). */
     fun srcKey(s: String) = if (s == "GITLAB" || s == "CODEBERG") "GITHUB" else s
@@ -708,16 +725,16 @@ class Store(app: Application) : AndroidViewModel(app) {
     var aptoideMap by mutableStateOf<Map<String, AppItem>>(emptyMap()); private set
     suspend fun searchAptoide(q: String): List<AppItem> = runCatching { AptoideRepo.search(q) }.getOrDefault(emptyList()).also { l -> if (l.isNotEmpty()) aptoideMap = aptoideMap + l.associateBy { it.pkg } }
 
-    /**
-     * Every source that has the app [pkg], each as its own item (its own file, version and size): the ones already known at once,
-     * then Google Play and Aptoide asked for it. The app page lists them, so the source can be picked.
-     */
+    /** Every known direct-APK result for this package, then exact package lookups on Play and Aptoide. */
     suspend fun sourcesOf(pkg: String): List<AppItem> = kotlinx.coroutines.coroutineScope {
         val ctx = getApplication<Application>()
-        val known = listOfNotNull(apps.firstOrNull { it.pkg == pkg }, playMap[pkg], aptoideMap[pkg], ghMap[pkg])
+        val known = (listOfNotNull(apps.firstOrNull { it.pkg == pkg }, playMap[pkg], aptoideMap[pkg]) +
+            ghMap.values.filter { it.pkg == pkg || ghReal(it.pkg) == pkg })
         val play = if (known.none { it.source == "PLAY" } && !pkg.startsWith("steam:") && !pkg.startsWith("gh:")) async { runCatching { PlayRepo.detail(ctx, pkg) }.getOrNull() } else null
         val apt = if (known.none { it.source == "APTOIDE" } && !pkg.startsWith("steam:") && !pkg.startsWith("gh:")) async { AptoideRepo.byPackage(pkg)?.also { aptoideMap = aptoideMap + (it.pkg to it) } } else null
-        (known + listOfNotNull(play?.await(), apt?.await())).distinctBy { it.source }
+        (known + listOfNotNull(play?.await(), apt?.await()))
+            .filter { it.hasDownloadableApk }
+            .distinctBy { "${it.source}:${it.apkUrl.ifBlank { it.pkg }}" }
     }
     /** Bilinen her kaynaktan (katalog, kayıtlı, cihaz) */
     fun anyPkg(pkg: String) = byPkg(pkg) ?: resolve(pkg) ?: localApps.firstOrNull { it.pkg == pkg } ?: steamOwned.firstOrNull { it.pkg == pkg }
@@ -756,7 +773,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     val recentlyUpdated get() = apps.sortedByDescending { it.updated }
     val categories get() = apps.flatMap { it.categories }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     fun search(q: String) = q.trim().lowercase().let { s ->
-        if (s.isEmpty()) emptyList() else run { val known = apps.mapTo(HashSet()) { it.pkg }; apps + ghMap.values.filter { it.pkg !in known } + localApps.filter { it.pkg !in known } }.filter { it.name.lowercase().contains(s) || it.pkg.contains(s) || it.summary.lowercase().contains(s) }
+        if (s.isEmpty()) emptyList() else run {
+            val known = apps.mapTo(HashSet()) { it.pkg }
+            apps + ghMap.values.filter { it.pkg !in known }.distinctBy { it.pkg } + localApps.filter { it.pkg !in known }
+        }.filter { it.name.lowercase().contains(s) || it.pkg.contains(s) || it.summary.lowercase().contains(s) }
+            .distinctBy { it.pkg }
             .sortedByDescending { it.name.lowercase().startsWith(s) }
     }
 }

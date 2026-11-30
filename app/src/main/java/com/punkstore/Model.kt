@@ -42,6 +42,7 @@ data class AppItem(
 
 /** Kapak: önce yatay afiş (feature graphic / cover), yoksa ilk ekran görüntüsü. */
 val AppItem.cover: String? get() = banner.ifBlank { screenshots.firstOrNull().orEmpty() }.ifBlank { null }
+val AppItem.hasDownloadableApk: Boolean get() = source == "PLAY" || apkUrl.isNotBlank()
 
 // ---- F-Droid index-v2 (yalnızca ihtiyaç duyulan alanlar) ----
 @Serializable

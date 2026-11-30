@@ -258,9 +258,19 @@ class DownloadQueue(private val s: Store) {
     private suspend fun resolveFiles(a: AppItem): List<DlFile> = if (a.source == "PLAY") {
         playFiles(ctx, a)
     } else {
-        // an entry from an awesome list only names a GitHub repo: its latest release is looked up now (one request), not for every entry up front
+        // An entry from a source list may only name the project: resolve its newest APK-bearing release at download time.
         var item = a
-        if (item.apkUrl.isBlank() && item.pkg.startsWith("gh:")) item = GitHubRepo.item(item.pkg.removePrefix("gh:"), item.categories.firstOrNull().orEmpty()) ?: item
+        if (item.apkUrl.isBlank()) {
+            val project = forgeOf(item.web) ?: forgeOfPkg(item.pkg)
+            if (project != null) {
+                val resolved = if (project.first == Forge.GITHUB) GitHubRepo.item(project.second, item.categories.firstOrNull().orEmpty())
+                    else ForgeRepo.item(project.first, project.second, item.categories.firstOrNull().orEmpty())
+                if (resolved != null) {
+                    item = resolved.copy(source = item.source)
+                    s.rememberSourceItem(item)
+                }
+            }
+        }
         // an Aptoide app remembered without its file (after a restart): its current file is asked for
         if (item.source == "APTOIDE" && item.apkUrl.isBlank()) item = AptoideRepo.byPackage(item.pkg) ?: item
         check(item.apkUrl.isNotBlank()) { t("Bu depoda APK içeren bir sürüm yok", "This repository has no release with an APK") }
