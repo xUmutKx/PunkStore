@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.89
+- Accept Obtainium app JSON or exported app lists in the source field, including package IDs and source branding.
+- Show up to 100 GitHub/GitLab releases and let users install a compatible APK from a selected older release.
+- Show both Obtainium and underlying forge icons when installing a release from an Obtainium entry.
+
 ## 0.88
 - Keep F-Droid refreshes asynchronous and non-blocking when returning to the app; refresh progress is delivered on the UI coroutine.
 - Refresh installed package versions once per foreground/update check and wait for an active package scan before comparing versions.

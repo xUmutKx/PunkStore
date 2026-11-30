@@ -54,6 +54,28 @@ fun sourceEntry(text: String): String? {
     return x.takeIf { Regex("[\\w.-]+/[\\w.-]+").matches(it) || Regex("(gl:|cb:)[\\w.-]+(/[\\w.-]+)+").matches(it) }
 }
 
+fun sourceEntries(text: String): List<String> {
+    val imported = runCatching { Json.parseToJsonElement(text) }.getOrNull()
+    val configs = when (imported) {
+        is JsonArray -> imported
+        is JsonObject -> (imported["apps"] as? JsonArray) ?: JsonArray(listOf(imported))
+        else -> null
+    }
+    if (configs != null) {
+        return configs.mapNotNull { value ->
+            val config = value as? JsonObject ?: return@mapNotNull null
+            val url = listOf("url", "sourceUrl", "appUrl").firstNotNullOfOrNull { key ->
+                config[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            } ?: return@mapNotNull null
+            val entry = sourceEntry(url) ?: return@mapNotNull null
+            val packageId = config["id"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+")) }
+            "ob:$entry" + (packageId?.let { "::pkg=$it" } ?: "")
+        }.distinct()
+    }
+    return listOfNotNull(sourceEntry(text))
+}
+
 fun forgeOfPkg(pkg: String): Pair<Forge, String>? = Forge.values().firstOrNull { pkg.startsWith(it.prefix) }?.let { it to pkg.removePrefix(it.prefix) }
 
 class ReleaseAsset(val name: String, val size: Long, val downloads: Long, val url: String)
@@ -105,7 +127,7 @@ object ForgeRepo {
     private fun github(full: String): ProjectInfo? {
         val r = obj(get("https://api.github.com/repos/$full", "application/vnd.github+json")) ?: return null
         val readme = get("https://api.github.com/repos/$full/readme", "application/vnd.github.raw").orEmpty()
-        val rel = arr(get("https://api.github.com/repos/$full/releases?per_page=6", "application/vnd.github+json"))?.map { it.jsonObject }.orEmpty().map { x ->
+        val rel = arr(get("https://api.github.com/repos/$full/releases?per_page=100", "application/vnd.github+json"))?.map { it.jsonObject }.orEmpty().map { x ->
             ReleaseInfo(x.s("tag_name"), x.s("name"), x.s("published_at").take(10), x.s("body"),
                 x.a("assets").map { it.jsonObject }.map { ReleaseAsset(it.s("name"), it.l("size"), it.l("download_count"), it.s("browser_download_url")) })
         }
@@ -120,7 +142,7 @@ object ForgeRepo {
         val file = r.s("readme_url").substringAfterLast('/').ifBlank { "README.md" }
         val readme = get("https://gitlab.com/api/v4/projects/$id/repository/files/${enc(file)}/raw?ref=${enc(branch)}").orEmpty()
         val lang = obj(get("https://gitlab.com/api/v4/projects/$id/languages"))?.entries?.maxByOrNull { (it.value as? JsonPrimitive)?.doubleOrNull ?: 0.0 }?.key.orEmpty()
-        val rel = arr(get("https://gitlab.com/api/v4/projects/$id/releases?per_page=6"))?.map { it.jsonObject }.orEmpty().map { x ->
+        val rel = arr(get("https://gitlab.com/api/v4/projects/$id/releases?per_page=100"))?.map { it.jsonObject }.orEmpty().map { x ->
             val links = x.o("assets")?.a("links")?.map { it.jsonObject }.orEmpty()
             ReleaseInfo(x.s("tag_name"), x.s("name"), x.s("released_at").take(10), x.s("description"),
                 links.map { ReleaseAsset(it.s("name"), 0L, 0L, it.s("direct_asset_url").ifBlank { it.s("url") }) })
@@ -135,7 +157,7 @@ object ForgeRepo {
         val branch = r.s("default_branch").ifBlank { "main" }
         val readme = listOf("README.md", "readme.md", "README.rst", "README").firstNotNullOfOrNull { get("$base/raw/${enc(it)}?ref=${enc(branch)}") }.orEmpty()
         val topics = obj(get("$base/topics"))?.a("topics")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-        val rel = arr(get("$base/releases?limit=6"))?.map { it.jsonObject }.orEmpty().map { x ->
+        val rel = arr(get("$base/releases?limit=50&page=1"))?.map { it.jsonObject }.orEmpty().map { x ->
             ReleaseInfo(x.s("tag_name"), x.s("name"), x.s("published_at").take(10), x.s("body"),
                 x.a("assets").map { it.jsonObject }.map { ReleaseAsset(it.s("name"), it.l("size"), it.l("download_count"), it.s("browser_download_url")) })
         }
@@ -166,11 +188,31 @@ object ForgeRepo {
 
 private val DETAIL_W = Color.White
 
-/** The project's own page inside the app page: counts, the latest releases with their files, and the README, in the store's theme. Shown for any app whose address is a GitHub, GitLab or Codeberg project. */
+private fun releaseApkAsset(release: ReleaseInfo): ReleaseAsset? {
+    val apks = release.assets.filter {
+        it.name.endsWith(".apk", true) || it.url.substringBefore('?').endsWith(".apk", true)
+    }
+    val abis = android.os.Build.SUPPORTED_ABIS.map { it.replace('-', '_').lowercase() }
+    val tokens = listOf("arm64_v8a", "arm64", "armeabi_v7a", "armeabi", "x86_64", "x86")
+    fun norm(value: String) = value.lowercase().replace('-', '_')
+    return apks.firstOrNull { a -> abis.any { norm(a.name).contains(it) } }
+        ?: apks.firstOrNull { a -> tokens.none { norm(a.name).contains(it) } || norm(a.name).contains("universal") }
+        ?: apks.firstOrNull()
+}
+
+private fun releaseItem(base: AppItem, release: ReleaseInfo, asset: ReleaseAsset) = base.copy(
+    versionName = release.tag,
+    apkUrl = asset.url,
+    apkSize = asset.size,
+    updated = runCatching { java.time.LocalDate.parse(release.date).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrDefault(base.updated),
+)
+
+/** The project's own page inside the app page: counts, release assets, and the README. Shown for any forge-backed app. */
 @Composable
-fun ProjectDetails(a: AppItem) {
+fun ProjectDetails(s: Store, a: AppItem) {
     val ref = forgeOf(a.web) ?: forgeOfPkg(a.pkg) ?: return
     val (forge, full) = ref
+    val context = androidx.compose.ui.platform.LocalContext.current
     val info by produceState<ProjectInfo?>(null, forge, full) { value = ForgeRepo.load(forge, full) }
     var allReleases by remember(full) { mutableStateOf(false) }
     var readmeAll by remember(full) { mutableStateOf(false) }
@@ -191,9 +233,31 @@ fun ProjectDetails(a: AppItem) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(Steam.corner.dp)).background(Steam.box).padding(12.dp)) {
                     Text(r.name.ifBlank { r.tag } + if (r.date.isNotBlank()) "  ·  ${r.date}" else "", color = DETAIL_W, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (r.body.isNotBlank()) Text(ForgeRepo.plainReadme(r.body).take(500), Modifier.padding(top = 4.dp), color = Steam.dim, fontSize = 12.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                    r.assets.take(6).forEach { f ->
-                        Text(f.name + (if (f.size > 0) "  ·  " + sizeText(f.size) else "") + (if (f.downloads > 0) "  ·  ↓${f.downloads}" else ""),
-                            Modifier.fillMaxWidth().clickable { Browser.open(f.url) }.padding(top = 6.dp), color = Steam.link, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val apk = releaseApkAsset(r)
+                    apk?.let { selectedApk ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                s.getOrUpdate(releaseItem(a, r, selectedApk), context)
+                            }.padding(top = 6.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            SourceTag(a.source, DETAIL_W)
+                            if (a.source != forge.source) {
+                                Spacer(Modifier.width(8.dp))
+                                SourceTag(forge.source, DETAIL_W)
+                            }
+                            Text(
+                                listOf(r.tag, selectedApk.name, sizeText(selectedApk.size)).filter { it.isNotBlank() }.joinToString(" · "),
+                                Modifier.weight(1f).padding(start = 8.dp), color = Steam.link, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(t("YÜKLE", "INSTALL"), color = DETAIL_W, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    r.assets.filterNot { it == apk }.take(5).forEach { f ->
+                        Text(
+                            f.name + (if (f.size > 0) "  ·  " + sizeText(f.size) else "") + (if (f.downloads > 0) "  ·  ↓${f.downloads}" else ""),
+                            Modifier.fillMaxWidth().clickable { Browser.open(f.url) }.padding(top = 6.dp), color = Steam.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

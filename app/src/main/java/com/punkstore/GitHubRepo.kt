@@ -93,13 +93,18 @@ object GitHubRepo {
     }
 
     /** A source entry as typed: a GitHub repo, "gl:" / "cb:" forge repo, or an "ob:" Obtainium-tracked GitHub/GitLab/Codeberg repo. */
-    suspend fun itemAny(entry: String, group: String): AppItem? = when {
-        entry.startsWith("gl:") -> ForgeRepo.item(Forge.GITLAB, entry.removePrefix("gl:"), group)
-        entry.startsWith("cb:") -> ForgeRepo.item(Forge.CODEBERG, entry.removePrefix("cb:"), group)
-        entry.startsWith("ob:gl:") -> ForgeRepo.item(Forge.GITLAB, entry.removePrefix("ob:gl:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
-        entry.startsWith("ob:cb:") -> ForgeRepo.item(Forge.CODEBERG, entry.removePrefix("ob:cb:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
-        entry.startsWith("ob:") -> item(entry.removePrefix("ob:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
-        else -> item(entry, group)
+    suspend fun itemAny(entry: String, group: String): AppItem? {
+        val packageOverride = entry.substringAfter("::pkg=", "").takeIf { it.isNotBlank() }
+        val source = entry.substringBefore("::pkg=")
+        val item = when {
+            source.startsWith("ob:gl:") -> ForgeRepo.item(Forge.GITLAB, source.removePrefix("ob:gl:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
+            source.startsWith("ob:cb:") -> ForgeRepo.item(Forge.CODEBERG, source.removePrefix("ob:cb:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
+            source.startsWith("ob:") -> item(source.removePrefix("ob:"), group)?.copy(source = "OBTAINIUM", tags = listOf("Obtainium", group))
+            source.startsWith("gl:") -> ForgeRepo.item(Forge.GITLAB, source.removePrefix("gl:"), group)
+            source.startsWith("cb:") -> ForgeRepo.item(Forge.CODEBERG, source.removePrefix("cb:"), group)
+            else -> item(source, group)
+        }
+        return item?.let { if (packageOverride == null) it else it.copy(pkg = packageOverride) }
     }
 
     internal fun packageIdIn(text: String): String? {
@@ -325,8 +330,15 @@ fun GithubSourcesList(s: Store, onOpen: (String) -> Unit) {
         item {
             SteamSection(t("Kaynak ekle", "Add a source"))
             Row(Modifier.padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.OutlinedTextField(adding, { adding = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("owner/repo · gitlab.com/… · ob:owner/repo") })
-                Text(t("Ekle", "Add"), Modifier.padding(start = 8.dp).clip(RoundedCornerShape(4.dp)).background(Steam.btn).clickable { sourceEntry(adding)?.let { e -> s.addGithub(e); adding = "" } }.padding(horizontal = 16.dp, vertical = 14.dp), color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
+                androidx.compose.material3.OutlinedTextField(
+                    adding, { adding = it }, Modifier.weight(1f), minLines = 1, maxLines = 4,
+                    placeholder = { Text("owner/repo · Git URL · Obtainium JSON") },
+                )
+                Text(t("Ekle", "Add"), Modifier.padding(start = 8.dp).clip(RoundedCornerShape(4.dp)).background(Steam.btn).clickable {
+                    val entries = sourceEntries(adding)
+                    entries.forEach(s::addGithub)
+                    if (entries.isNotEmpty()) adding = ""
+                }.padding(horizontal = 16.dp, vertical = 14.dp), color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
             }
             if (s.ghExtra.isNotEmpty()) Text(t("Eklediklerin: ", "Yours: ") + s.ghExtra.joinToString(", "), Modifier.padding(16.dp, 0.dp), color = Steam.dim, fontSize = 12.sp)
         }

@@ -25,6 +25,22 @@ class SourceDiscoveryTest {
     }
 
     @Test
+    fun sourceInputAcceptsObtainiumAppJsonAndJsonExport() {
+        assertEquals(
+            listOf("ob:owner/project::pkg=org.example.app"),
+            sourceEntries("""{"id":"org.example.app","url":"https://github.com/owner/project"}"""),
+        )
+        assertEquals(
+            listOf("ob:owner/project"),
+            sourceEntries("""{"apps":[{"url":"https://github.com/owner/project"}],"settings":{}}"""),
+        )
+        assertEquals(
+            listOf("ob:gl:group/project::pkg=org.example.app"),
+            sourceEntries("""[{"id":"org.example.app","url":"https://gitlab.com/group/project"}]"""),
+        )
+    }
+
+    @Test
     fun downloadAvailabilityIncludesPlayAndDirectApks() {
         assertEquals(true, AppItem("org.example.app", "Example", source = "PLAY").hasDownloadableApk)
         assertEquals(true, AppItem("org.example.app", "Example", source = "GITHUB", apkUrl = "https://example.test/app.apk").hasDownloadableApk)
