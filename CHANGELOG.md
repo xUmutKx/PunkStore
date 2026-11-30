@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.86
+- Serialize F-Droid index refreshes and publish the parsed cache atomically to prevent missing temporary-index files.
+- Throttle index progress updates, log failures, and expose on-device crash logs in Settings.
+- Normalize decorated numeric version names so an already-installed version is not offered again.
+
 ## 0.85
 - Include GitHub/GitLab release updates in manual update checks and update screens.
 - Prefer the release source used for the installed app and install its APK directly.

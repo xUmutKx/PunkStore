@@ -45,6 +45,8 @@ class SourceDiscoveryTest {
         assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "1.2.3"))
         assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "v1.2.3"))
         assertEquals(false, hasCatalogUpdate(100, "1.2", 101, "1.2.0"))
+        assertEquals(false, hasCatalogUpdate(100, "1.19", 101, "1.19 (build 5)"))
+        assertEquals(false, hasCatalogUpdate(100, "Claude 1.19", 101, "1.19"))
         assertEquals(true, hasCatalogUpdate(100, "1.2.3", 101, "1.2.4"))
     }
 

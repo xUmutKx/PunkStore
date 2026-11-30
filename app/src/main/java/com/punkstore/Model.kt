@@ -56,8 +56,7 @@ internal fun hasCatalogUpdate(
     availableVersionName: String,
 ): Boolean {
     fun normalizedVersion(value: String): List<Int>? {
-        val text = value.trim().removePrefix("v").removePrefix("V")
-        if (!text.matches(Regex("""\d+(?:\.\d+)*"""))) return null
+        val text = Regex("""\d+(?:\.\d+)*""").find(value.trim().removePrefix("v").removePrefix("V"))?.value ?: return null
         return text.split('.').mapNotNull { it.toIntOrNull() }.toMutableList().apply {
             while (size > 1 && last() == 0) removeAt(lastIndex)
         }

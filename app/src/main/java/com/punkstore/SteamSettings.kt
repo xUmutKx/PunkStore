@@ -28,6 +28,7 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
     val ctx = LocalContext.current
     var lang by remember { mutableStateOf(I18n.pref) }
     var disp by remember { mutableStateOf(s.dispenser) }
+    var showCrashLog by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf("") }
     var gms by remember { mutableStateOf<String?>(null) }
     var gmsChecked by remember { mutableStateOf(false) }
@@ -132,6 +133,7 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
             }
             SteamRow("F-Droid", "${s.fdroid.size} " + t("uygulama", "apps"), chevron = false)
             SteamRow(t("Kataloğu yenile", "Refresh catalog"), null, Icons.Filled.Refresh, onClick = { s.refresh() }, chevron = false)
+            SteamRow(t("Hata kayıtları", "Crash log"), t("Son hata kayıtlarını görüntüle veya kopyala", "View or copy recent crash logs"), Icons.Filled.BugReport, onClick = { showCrashLog = true })
             SteamRow(t("Yedekle / geri yükle", "Backup / restore"), t("Ayarlar, istek listesi, kütüphane, koleksiyonlar", "Settings, wishlist, library, collections"), Icons.Filled.Backup, onClick = { onNav("backup") })
 
             SteamSection(t("Hakkında", "About"))
@@ -140,4 +142,5 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
             Spacer(Modifier.height(40.dp))
         }
     }
+    CrashLogDialog(showCrashLog, ctx) { showCrashLog = false }
 }

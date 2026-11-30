@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -298,6 +299,8 @@ fun LibraryScreen(s: Store, onOpen: (String) -> Unit) {
 
 @Composable
 fun SettingsScreen(s: Store, onGoogleLogin: () -> Unit = {}, onAbout: () -> Unit = {}, onNav: (String) -> Unit = {}) {
+    val context = LocalContext.current
+    var showCrashLog by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).then(if (s.design == Design.MATERIAL) Modifier.statusBarsPadding() else Modifier).padding(16.dp)) {
         SectionTitle(t("Tasarım", "Design"), s, Modifier.padding(0.dp))
         Design.values().forEach { d ->
@@ -365,14 +368,17 @@ fun SettingsScreen(s: Store, onGoogleLogin: () -> Unit = {}, onAbout: () -> Unit
         Text("Google Play: " + (if (s.playLoading) t("yükleniyor…", "loading…") else s.playError ?: t("bağlı (anonim oturum, arama + üst listeler)", "connected (anonymous session, search + top charts)")), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         OutlinedButton({ s.refresh() }) { Text(t("Kataloğu yenile", "Refresh catalog")) }
+        SectionTitle(t("Sorun giderme", "Troubleshooting"), s, Modifier.padding(0.dp))
+        OutlinedButton({ showCrashLog = true }) { Text(t("Hata kayıtlarını görüntüle", "View crash log")) }
         SectionTitle(t("Yedek", "Backup"), s, Modifier.padding(0.dp))
         Text(t("Ayarlar, istek listesi, kütüphane, favoriler ve koleksiyonlar tek bir metin olarak dışa/içe aktarılır.", "Settings, wishlist, library, pins and collections export/import as one text."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton({ onNav("backup") }) { Text(t("Dışa / içe aktar", "Export / import")) }
         Spacer(Modifier.height(16.dp))
         Button(onAbout, Modifier.fillMaxWidth()) { Text(t("Bilgi / Hakkında", "Info / About"), fontFamily = androidx.compose.ui.text.font.FontFamily.Cursive, fontSize = 20.sp) }
         Spacer(Modifier.height(48.dp))
-        Text(t("Punk Store 0.54 — GPL-3.0. F-Droid ve Aurora Store projelerinden esinlenmiştir.", "Punk Store 0.53 — GPL-3.0. Inspired by the F-Droid and Aurora Store projects."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(t("Punk Store ${BuildConfig.VERSION_NAME} — GPL-3.0. F-Droid ve Aurora Store projelerinden esinlenmiştir.", "Punk Store ${BuildConfig.VERSION_NAME} — GPL-3.0. Inspired by the F-Droid and Aurora Store projects."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    CrashLogDialog(showCrashLog, context) { showCrashLog = false }
 }
 
 // ---------------- DETAY ----------------

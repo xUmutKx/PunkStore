@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(applicationContext)
         Browser.context = applicationContext
         AutoUpdate.apply(this)
         SteamDbWeb.ctx = applicationContext
