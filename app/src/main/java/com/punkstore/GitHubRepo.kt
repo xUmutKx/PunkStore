@@ -36,7 +36,8 @@ object GitHubRepo {
 
     /** Curated list: (owner/repo, group). Users can add more from the tab. */
     val curated = listOf(
-        "ReVanced/revanced-manager" to "Mods", "MorpheApp/morphe-manager" to "Mods", "revanced-apks/build-apps" to "Mods",
+        "ReVanced/revanced-manager" to "Mods", "MorpheApp/morphe-manager" to "Mods",
+        "rushiranpise/helper-for-morphe" to "Morphe", "revanced-apks/build-apps" to "Mods",
         "tiann/KernelSU" to "Root", "topjohnwu/Magisk" to "Root", "LSPosed/LSPosed" to "Root", "bmax121/APatch" to "Root",
         "Aliucord/Aliucord" to "Mods", "NewPipe/NewPipe" to "Open source", "TeamNewPipe/NewPipe" to "Open source",
         "AntennaPod/AntennaPod" to "Open source", "Kotatsu/Kotatsu" to "Open source", "termux/termux-app" to "Open source",
@@ -60,6 +61,7 @@ object GitHubRepo {
     /** "ClaudeChat" -> "Claude Chat", "Uno-Groovy" -> "Uno Groovy"; my own apps keep the names I gave them. */
     fun displayName(full: String, repoName: String): String {
         myApps.firstOrNull { it.repo.equals(full, true) }?.let { return it.name }
+        if (full.equals("rushiranpise/helper-for-morphe", true)) return "Morphe Helper"
         return repoName.replace('-', ' ').replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").trim().ifBlank { full.substringAfter('/') }
     }
 
@@ -81,8 +83,9 @@ object GitHubRepo {
 
     private fun pickApk(assets: JsonArray): JsonObject? {
         val all = assets.map { it.jsonObject }.filter { it.s("name").endsWith(".apk", true) }
+        val releaseApks = all.filterNot { isDebugApk(it.s("name")) }.ifEmpty { all }
         // a release with an "android5" file next to the normal one: Android 12 and up take the normal one, older phones the android5 one
-        val apks = all.filter { it.s("name").contains("android5", true) == (android.os.Build.VERSION.SDK_INT < 31) }.ifEmpty { all }
+        val apks = releaseApks.filter { it.s("name").contains("android5", true) == (android.os.Build.VERSION.SDK_INT < 31) }.ifEmpty { releaseApks }
         val abis = android.os.Build.SUPPORTED_ABIS.map { it.replace('-', '_').lowercase() }
         val abiTokens = listOf("arm64_v8a", "arm64", "armeabi_v7a", "armeabi", "x86_64", "x86")
         fun norm(n: String) = n.lowercase().replace('-', '_')
@@ -90,6 +93,9 @@ object GitHubRepo {
             ?: apks.firstOrNull { a -> abiTokens.none { norm(a.s("name")).contains(it) } || norm(a.s("name")).contains("universal") }
             ?: apks.firstOrNull()
     }
+
+    internal fun isDebugApk(name: String) =
+        Regex("""(?:^|[-_.])debug(?:[-_.]|$)""", RegexOption.IGNORE_CASE).containsMatchIn(name)
 
     /** A source entry as typed: a GitHub repo, "gl:" / "cb:" forge repo, or an "ob:" Obtainium-tracked GitHub/GitLab/Codeberg repo. */
     suspend fun itemAny(entry: String, group: String): AppItem? = when {

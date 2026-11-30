@@ -1,9 +1,10 @@
 # Changelog
 
 ## 0.83
+- Add Morphe Helper as a GitHub release source and prefer its 4.4 MB release APK over the larger debug build.
 - Do not offer F-Droid or Play updates when the available and installed version names match, even if the stores report different version codes. The background updater uses the same check.
 - Limit concurrent GitHub release lookups to avoid request bursts and preserve cached entries when a repository has no downloadable APK.
-- Source lookup failures are reported without crashing the app.
+- Source lookup failures are reported without crashing the app; web-only and verification-gated stores open in the system browser only when selected.
 
 ## 0.82
 - AMOLED black is off by default and can be enabled in settings; Steam pricing follows the device's country and currency.
