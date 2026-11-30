@@ -77,7 +77,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         refreshInstalled()
         viewModelScope.launch {
             installedRefreshJob?.join()
-            if (FdroidRepo.cacheAgeMs(getApplication()) > 6 * 3600_000L) refresh()
+            if (FdroidRepo.cacheAgeMs(getApplication()) > 24 * 3600_000L) refresh()
             checkUpdates()
             val now = System.currentTimeMillis()
             if (now - lastForegroundRefresh < 15 * 60_000L) return@launch
@@ -247,20 +247,18 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val ctx = getApplication<Application>()
-                catalogRefreshJob?.join()
-                refreshInstalled()
+                if (System.currentTimeMillis() - installedSnapshotAt > 5_000L) refreshInstalled()
                 installedRefreshJob?.join()
-                if (!loading && FdroidRepo.cacheAgeMs(ctx) > 6 * 3600_000L) {
-                    runCatching { fdroid = FdroidRepo.refresh(ctx) { } }
-                        .onFailure { CrashLog.record(ctx, "F-Droid update check refresh", it) }
-                }
-                try {
-                    refreshGithubForUpdates()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    error = e.message ?: t("GitHub sürümleri denetlenemedi", "Could not check GitHub releases")
-                    CrashLog.record(ctx, "GitHub release update check", e)
+                if (!loading && FdroidRepo.cacheAgeMs(ctx) > 24 * 3600_000L) refresh()
+                if (force) {
+                    try {
+                        refreshGithubForUpdates()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: t("GitHub sürümleri denetlenemedi", "Could not check GitHub releases")
+                        CrashLog.record(ctx, "GitHub release update check", e)
+                    }
                 }
                 runCatching {
                     val known = (fdroid + more).mapTo(HashSet()) { it.pkg }
@@ -648,6 +646,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var localJob: kotlinx.coroutines.Job? = null
     private var installedRefreshJob: kotlinx.coroutines.Job? = null
     private var catalogRefreshJob: kotlinx.coroutines.Job? = null
+    private var installedSnapshotAt = 0L
     private var lastForegroundRefresh = 0L
 
     init {
@@ -836,6 +835,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                     installed.putAll(codes)
                     installedVersionNames.keys.retainAll(names.keys)
                     installedVersionNames.putAll(names)
+                    installedSnapshotAt = System.currentTimeMillis()
                     loadLocal()
                 } while (installedRefreshPending)
             } catch (e: kotlinx.coroutines.CancellationException) {

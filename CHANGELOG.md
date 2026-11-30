@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.88
+- Keep F-Droid refreshes asynchronous and non-blocking when returning to the app; refresh progress is delivered on the UI coroutine.
+- Refresh installed package versions once per foreground/update check and wait for an active package scan before comparing versions.
+- Check disabled/hidden installed apps and repositories beyond the main F-Droid index; compare release tags against the installed numeric version.
+- Refresh configured GitHub/GitLab releases on explicit update checks without forcing network scans on every foreground return.
+
 ## 0.87
 - Keep catalog refresh state reliable across background/foreground transitions and marshal progress updates to the UI dispatcher.
 - Refresh the F-Droid catalog when stale on return, and refresh installed-package data before update checks.
