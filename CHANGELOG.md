@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.77
+- Google Play apps download at about Play's own size: Play's compressed copy of each file is fetched and unpacked on the phone (the plain files came down, about three times bigger); when a compressed copy cannot be used the plain file is fetched as before. The download line shows the APK size it unpacks to beside what comes down.
+- Only the phone's own processor's libraries come down (a 64-bit phone also lists the 32-bit one, and both came down).
+- Recent searches: an X beside each one removes it, and "Clear search history" at the bottom of the list removes them all.
+
 ## 0.76
 - A project page inside every app's page when its address is a GitHub, GitLab or Codeberg project: stars, forks, issues, license, language, the latest releases with their files, and the README, in the store's own theme.
 - GitLab and Codeberg projects can be added as sources next to GitHub ones (`owner/repo`, `gl:group/project`, `cb:owner/repo` or a web address) and are installed from their latest release.

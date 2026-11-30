@@ -194,6 +194,8 @@ fun dlStatus(tk: DlTask): String = when (tk.state) {
     DlState.QUEUED -> t("Sırada bekliyor", "Waiting in queue")
     DlState.DOWNLOADING -> buildString {
         append(sizeText(tk.bytes).ifBlank { "0 KB" }); if (tk.total > 0) append(" / ${sizeText(tk.total)}")
+        // compressed: what comes down and what it unpacks to (the saving shows)
+        if (tk.unpacked > tk.total && tk.total > 0) append("  ·  " + t("APK ${sizeText(tk.unpacked)}", "APK ${sizeText(tk.unpacked)}"))
         if (tk.speed > 0) append("  ·  ${sizeText(tk.speed)}/s"); if (tk.eta >= 0) append("  ·  ${etaText(tk.eta)}")
         if (tk.attempt > 0) append("  ·  " + t("yeniden deneniyor (${tk.attempt}/4)", "retrying (${tk.attempt}/4)"))
     }

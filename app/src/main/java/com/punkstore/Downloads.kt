@@ -39,6 +39,8 @@ data class DlTask(
     val error: String? = null,
     val attempt: Int = 0,
     val created: Long = System.currentTimeMillis(),
+    /** The size of the APKs once unpacked (when the download is compressed it is smaller than this). */
+    val unpacked: Long = 0,
 ) {
     val progress: Float get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f
     val active: Boolean get() = state == DlState.QUEUED || state == DlState.DOWNLOADING || state == DlState.VERIFYING || state == DlState.INSTALLING
@@ -47,7 +49,12 @@ data class DlTask(
 }
 
 /** İndirilecek tek dosya (F-Droid'de 1, Play'de base + split'ler). */
-class DlFile(val url: String, val name: String, val size: Long, val sha256: String)
+/** One file to fetch: [size] and [sha256] are those of the APK itself; [gzUrl] / [gzSize] a gzip-compressed copy to fetch instead (Play's own, much smaller). */
+class DlFile(val url: String, val name: String, val size: Long, val sha256: String, val gzUrl: String = "", val gzSize: Long = 0) {
+    val packed get() = gzUrl.isNotBlank() && gzSize > 0
+    /** What comes over the network. */
+    val netSize get() = if (packed) gzSize else size
+}
 
 /**
  * Uzun ömürlü indirme kuyruğu:
@@ -140,19 +147,36 @@ class DownloadQueue(private val s: Store) {
         upd(a.pkg) { it.copy(state = DlState.DOWNLOADING, error = null) }
         DownloadService.progress(ctx, a.pkg, a.name, 0)
         val files = withContext(Dispatchers.IO) { resolveFiles(a) }
-        val total = files.sumOf { it.size }.takeIf { it > 0 } ?: a.apkSize
+        val total = files.sumOf { it.netSize }.takeIf { it > 0 } ?: a.apkSize
         val dir = File(ctx.cacheDir, "apk/${a.pkg}/${a.versionCode}").apply { mkdirs() }
         // eski sürümlerin yarım dosyaları
         dir.parentFile?.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
-        val have = files.withIndex().sumOf { (i, f) -> fileFor(dir, i, f).let { if (it.exists()) it.length() else File(it.path + ".part").length() } }
+        val have = files.withIndex().sumOf { (i, f) -> fileFor(dir, i, f).let { if (it.exists()) f.netSize else File(it.path + (if (f.packed) ".gz.part" else ".part")).length() } }
         check(dir.usableSpace > (total - have) * 2 + 20_000_000L) { t("Yeterli boş alan yok (${sizeText(total * 2)} gerekiyor)", "Not enough free space (${sizeText(total * 2)} needed)") }
-        upd(a.pkg) { it.copy(total = total, bytes = have) }
+        upd(a.pkg) { it.copy(total = total, bytes = have, unpacked = files.sumOf { it.size }) }
 
         // hız ölçümü (üstel ortalama) + bildirimi seyrek güncelle
         var lastT = System.currentTimeMillis(); var lastB = have; var speed = 0.0; var lastUi = 0L
         var doneBefore = 0L
         val out = files.mapIndexed { i, f ->
             val dest = fileFor(dir, i, f)
+            // Play's compressed copy is fetched and unpacked here; when it cannot be (not gzip, broken), the plain file is fetched
+            val gz = File(dest.path + ".gz")
+            val packedOk = f.packed && !dest.exists() && runCatching {
+                fetch(f.gzUrl, gz, f.gzSize, onRetry = { n -> upd(a.pkg) { it.copy(attempt = n) } }) { b ->
+                    val now = System.currentTimeMillis(); val cur = doneBefore + b
+                    if (now - lastT >= 500) { val inst = (cur - lastB) * 1000.0 / (now - lastT); speed = if (speed == 0.0) inst else speed * .7 + inst * .3; lastT = now; lastB = cur }
+                    if (now - lastUi >= 120 || cur >= total) {
+                        lastUi = now
+                        upd(a.pkg) { it.copy(bytes = cur, speed = speed.toLong(), attempt = 0) }
+                        DownloadService.progress(ctx, a.pkg, a.name, (cur * 100 / total.coerceAtLeast(1)).toInt(), speed.toLong(), tasks[a.pkg]?.eta ?: -1)
+                    }
+                }
+                withContext(Dispatchers.IO) { unpack(gz, dest) }
+            }.getOrDefault(false)
+            gz.delete()
+            if (packedOk) { doneBefore += f.gzSize; return@mapIndexed dest }
+            if (f.packed && !dest.exists()) dest.delete()
             fetch(f.url, dest, f.size, onRetry = { n -> upd(a.pkg) { it.copy(attempt = n) } }) { b ->
                 val now = System.currentTimeMillis(); val cur = doneBefore + b
                 if (now - lastT >= 500) { val inst = (cur - lastB) * 1000.0 / (now - lastT); speed = if (speed == 0.0) inst else speed * .7 + inst * .3; lastT = now; lastB = cur }
@@ -162,7 +186,7 @@ class DownloadQueue(private val s: Store) {
                     DownloadService.progress(ctx, a.pkg, a.name, (cur * 100 / total.coerceAtLeast(1)).toInt(), speed.toLong(), tasks[a.pkg]?.eta ?: -1)
                 }
             }
-            doneBefore += dest.length()
+            doneBefore += f.netSize
             dest
         }
 
@@ -259,14 +283,17 @@ class DownloadQueue(private val s: Store) {
     private fun fileFor(dir: File, i: Int, f: DlFile) = File(dir, "$i-${f.name.ifBlank { "base" }.replace('/', '_').removeSuffix(".apk")}.apk")
 
     private suspend fun resolveFiles(a: AppItem): List<DlFile> = if (a.source == "PLAY") {
-        val abis = android.os.Build.SUPPORTED_ABIS.map { it.replace('-', '_') }
+        val abis = android.os.Build.SUPPORTED_ABIS.map { it.replace('-', '_').lowercase() }
         val abiRe = Regex("(?<![a-z0-9])(arm64_v8a|armeabi_v7a|x86_64|x86)(?![a-z0-9])", RegexOption.IGNORE_CASE)
-        val l = PlayRepo.files(ctx, a)
-            .filter { it.type == com.aurora.gplayapi.data.models.PlayFile.Type.BASE || it.type == com.aurora.gplayapi.data.models.PlayFile.Type.SPLIT }
-            .filter { f -> val m = abiRe.find(f.name)?.value?.lowercase(); m == null || m in abis }
-            .let { lean(ctx, it) }
+        val packed = PlayRepo.filesPacked(ctx, a)
+            .filter { it.file.type == com.aurora.gplayapi.data.models.PlayFile.Type.BASE || it.file.type == com.aurora.gplayapi.data.models.PlayFile.Type.SPLIT }
+        // only the phone's own processor: a 64-bit phone also lists the 32-bit one, and both libraries came down (twice the size for apps with native code)
+        val offered = packed.mapNotNull { abiRe.find(it.file.name)?.value?.lowercase() }.toSet()
+        val bestAbi = abis.firstOrNull { it in offered }
+        val l = packed.filter { p -> val m = abiRe.find(p.file.name)?.value?.lowercase(); m == null || m == bestAbi }
+            .let { ps -> val kept = lean(ctx, ps.map { it.file }).toSet(); ps.filter { it.file in kept } }
         check(l.isNotEmpty()) { t("İndirilebilir dosya yok (ücretli ya da bölgeye kapalı olabilir)", "Nothing to download (may be paid or region-locked)") }
-        l.map { DlFile(it.url, it.name, it.size, it.sha256) }
+        l.map { DlFile(it.file.url, it.file.name, it.file.size, it.file.sha256, it.gzUrl, it.gzSize) }
     } else {
         // an entry from an awesome list only names a GitHub repo: its latest release is looked up now (one request), not for every entry up front
         var item = a
@@ -306,6 +333,15 @@ class DownloadQueue(private val s: Store) {
             val found = mutableSetOf<String>()
             files.forEach { f -> runCatching { java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().forEach { en -> if (en.name.startsWith("lib/") && en.name.count { it == '/' } >= 2) found.add(en.name.split('/')[1]) } } } }
             return found.isEmpty() || found.any { it in android.os.Build.SUPPORTED_ABIS }
+        }
+
+        /** Unpacks a gzip file into [dest] (through a temporary file); false when it is not gzip (then the plain file is fetched instead). */
+        fun unpack(gz: File, dest: File): Boolean {
+            val magic = gz.inputStream().use { val b = ByteArray(2); if (it.read(b) == 2) b else null } ?: return false
+            if (magic[0] != 0x1f.toByte() || magic[1] != 0x8b.toByte()) return false
+            val tmp = File(dest.path + ".tmp")
+            java.util.zip.GZIPInputStream(gz.inputStream().buffered(256 * 1024)).use { i -> tmp.outputStream().buffered(256 * 1024).use { o -> i.copyTo(o, 256 * 1024) } }
+            return tmp.renameTo(dest)
         }
 
         /** sha256 hex ya da base64 (Play) olabilir; tanınmayan biçimde doğrulama atlanır. */

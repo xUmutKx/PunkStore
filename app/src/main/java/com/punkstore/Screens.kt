@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -237,7 +238,8 @@ fun SearchScreen(s: Store, onOpen: (String) -> Unit) {
             Text(t("F-Droid · Google Play · Steam", "F-Droid · Google Play · Steam"), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (s.searches.isNotEmpty()) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { Text(t("Son aramalar", "Recent searches"), Modifier.weight(1f), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton({ s.clearSearches() }) { Text(t("Temizle", "Clear"), fontSize = 12.sp) } }
-                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(s.searches.toList()) { h -> AssistChip({ q = h }, { Text(h) }) } }
+                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(s.searches.toList()) { h ->
+                    AssistChip({ q = h }, { Text(h) }, trailingIcon = { Icon(Icons.Filled.Close, t("Kaldır", "Remove"), Modifier.size(16.dp).clickable { s.removeSearch(h) }) }) } }
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))

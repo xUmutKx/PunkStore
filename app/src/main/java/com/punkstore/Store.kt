@@ -380,6 +380,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val searches = mutableStateListOf<String>().apply { addAll(strList("searches")) }
     fun noteSearch(q: String) { val k = q.trim().replace(",", " "); if (k.length < 3) return; searches.remove(k); searches.add(0, k); while (searches.size > 12) searches.removeAt(searches.lastIndex); prefs.edit().putString("searches", searches.joinToString(",")).apply() }
     fun clearSearches() { searches.clear(); prefs.edit().remove("searches").apply() }
+    fun removeSearch(k: String) { searches.remove(k); prefs.edit().putString("searches", searches.joinToString(",")).apply() }
     var fontScale by mutableStateOf(prefs.getFloat("fscale", 1f)); private set
     fun changeFontScale(v: Float) { fontScale = v; prefs.edit().putFloat("fscale", v).apply() }
     var haptic by mutableStateOf(prefs.getBoolean("haptic", true)); private set

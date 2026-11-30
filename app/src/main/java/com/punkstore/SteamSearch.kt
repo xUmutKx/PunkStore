@@ -79,10 +79,17 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
             LazyColumn(Modifier.heightIn(max = 460.dp)) {
                 if (q.isBlank()) {
                     if (s.searches.isNotEmpty()) item { Text(t("Son aramalar", "Recent searches"), Modifier.padding(14.dp, 8.dp, 14.dp, 2.dp), color = Steam.dim, fontSize = 12.sp) }
-                    items(s.searches.toList()) { h ->
-                        Row(Modifier.fillMaxWidth().clickable { q = h }.padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.History, null, tint = Steam.dim, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(12.dp)); Text(h, color = Color.White)
+                    items(s.searches.toList(), key = { "h:$it" }) { h ->
+                        Row(Modifier.fillMaxWidth().clickable { q = h }.padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.History, null, tint = Steam.dim, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(12.dp)); Text(h, color = Color.White, modifier = Modifier.weight(1f))
+                            // this one search out of the list
+                            Icon(Icons.Filled.Close, t("Kaldır", "Remove"), tint = Steam.dim, modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { s.removeSearch(h) }.padding(11.dp))
                         }
+                    }
+                    // all of them, at the bottom of the list
+                    if (s.searches.isNotEmpty()) item {
+                        Text(t("Arama geçmişini temizle", "Clear search history"), color = Steam.blue, fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth().clickable { s.clearSearches() }.padding(14.dp, 14.dp))
                     }
                 } else {
                     items(st.res.take(8), key = { it.pkg }) { a ->

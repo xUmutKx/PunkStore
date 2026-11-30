@@ -227,6 +227,30 @@ object PlayRepo {
 
     suspend fun detail(c: Context, pkg: String): AppItem? = details(c, listOf(pkg)).firstOrNull()
 
+    /** A Play file and, when Play offers it, the same file gzip-compressed (its address and size): a third of the size or less for most apps. */
+    class Packed(val file: PlayFile, val gzUrl: String, val gzSize: Long)
+
+    /**
+     * The files of an app (the base and its splits), each with Play's compressed copy when there is one — the size Play itself downloads
+     * (the plain files were about three times bigger). Falls back to [files] when the delivery cannot be read this way.
+     */
+    suspend fun filesPacked(c: Context, a: AppItem): List<Packed> = withAuth(c) { au ->
+        val h = PurchaseHelper(au).using(client)
+        runCatching { h.acquire(a.pkg, a.versionCode, a.offerType) }
+        val token = runCatching { h.getDeliveryToken(a.pkg, a.versionCode, a.offerType, null) }.getOrNull()
+        val r = runCatching { h.getDeliveryResponse(a.pkg, null, null, a.versionCode, a.offerType, com.aurora.gplayapi.Constants.PatchFormat.GZIPPED_BSDIFF, token, null) }.getOrNull()
+        val d = r?.takeIf { it.status == 1 && it.hasAppDeliveryData() }?.appDeliveryData
+        if (d == null || d.downloadUrl.isNullOrBlank()) return@withAuth PurchaseHelper(au).using(client).purchase(a.pkg, a.versionCode, a.offerType).filter { it.url.isNotBlank() }.map { Packed(it, "", 0L) }
+        buildList {
+            add(Packed(PlayFile(a.pkg, "base", d.downloadUrl, d.downloadSize, PlayFile.Type.BASE, d.sha1 ?: "", d.sha256 ?: ""),
+                if (d.hasCompressedDownloadUrl()) d.compressedDownloadUrl.orEmpty() else "", if (d.hasCompressedSize()) d.compressedSize else 0L))
+            d.splitDeliveryDataList.filter { !it.downloadUrl.isNullOrBlank() }.forEach { sp ->
+                add(Packed(PlayFile(a.pkg, sp.name, sp.downloadUrl, sp.downloadSize, PlayFile.Type.SPLIT, sp.sha1 ?: "", sp.sha256 ?: ""),
+                    if (sp.hasCompressedDownloadUrl()) sp.compressedDownloadUrl.orEmpty() else "", if (sp.hasCompressedSize()) sp.compressedSize else 0L))
+            }
+        }
+    }
+
     /** İndirme bağlantılarını alır (base + split'ler + obb). */
     suspend fun files(c: Context, a: AppItem): List<PlayFile> = withAuth(c) { au ->
         PurchaseHelper(au).using(client).purchase(a.pkg, a.versionCode, a.offerType)
