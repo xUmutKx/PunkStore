@@ -12,9 +12,11 @@ import com.aurora.gplayapi.helpers.StreamHelper
 import com.aurora.gplayapi.helpers.contracts.StreamContract
 import com.aurora.gplayapi.helpers.TopChartsHelper
 import com.aurora.gplayapi.helpers.contracts.TopChartsContract
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import kotlinx.serialization.json.jsonObject
@@ -30,6 +32,7 @@ object PlayRepo {
     private val DISPENSERS get() = listOfNotNull(customDispenser.ifBlank { null }, "https://auroraoss.com/api/auth")
     private const val UA = "com.aurora.store-4.6.1-60"
     private val client get() = GpHttp.get()
+    private val searchDispatcher = Dispatchers.IO.limitedParallelism(5)
     private var auth: AuthData? = null
     /** Oturum açılırken oluşan, kullanıcıya gösterilecek not (örn. Google BadAuth) */
     @Volatile var authNote: String? = null
@@ -136,8 +139,15 @@ object PlayRepo {
     fun reset(c: Context) { auth = null; File(c.filesDir, "play-auth.json").delete() }
 
     /** Oturum geçersiz olduysa bir kez yenileyip tekrar dener. */
-    private suspend fun <T> withAuth(c: Context, block: (AuthData) -> T): T = withContext(Dispatchers.IO) {
-        try { block(session(c)) } catch (e: Exception) { reset(c); block(session(c)) }
+    private suspend fun <T> withAuth(c: Context, block: suspend (AuthData) -> T): T = withContext(Dispatchers.IO) {
+        try {
+            block(session(c))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reset(c)
+            block(session(c))
+        }
     }
 
     fun toItem(a: App) = AppItem(
@@ -154,13 +164,18 @@ object PlayRepo {
     )
 
     suspend fun search(c: Context, q: String): List<AppItem> = withAuth(c) { au ->
-        val helper = SearchHelper(au).using(client)
         // one page holds about twenty apps: the same word asked a few ways (as it is, as an app, as a game, free) brings in the rest
         // all five at once (they were asked one after the other, so a search took five times as long)
-        val all = kotlinx.coroutines.runBlocking {
+        val all = coroutineScope {
             listOf(q, "$q app", "$q game", "$q free", "$q pro").map { variant ->
-                async(Dispatchers.IO) {
-                    runCatching { helper.searchResults(variant, "").streamClusters.values.flatMap { it.clusterAppList } }.getOrDefault(emptyList())
+                async(searchDispatcher) {
+                    try {
+                        SearchHelper(au).using(client).searchResults(variant, "").streamClusters.values.flatMap { it.clusterAppList }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
                 }
             }.awaitAll().flatten()
         }

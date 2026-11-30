@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.90
+- Keep Google Play search work structured and cancellable, and cap concurrent search requests to prevent worker-thread and memory spikes while typing.
+
 ## 0.89
 - Accept Obtainium app JSON or exported app lists in the source field, including package IDs and source branding.
 - Show up to 100 GitHub/GitLab releases and let users install a compatible APK from a selected older release.
