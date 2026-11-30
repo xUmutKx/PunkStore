@@ -100,7 +100,7 @@ private fun ActionButtonCore(s: Store, a: AppItem, modifier: Modifier = Modifier
     val isSteam = a.source == "STEAM"
     val st = task?.state
     val label = when {
-        isSteam -> t("Steam'de aç", "View on Steam")
+        isSteam -> if (s.isSteamOwned(a)) t("Kütüphanende", "Owned") else t("Steam'de aç", "View on Steam")
         st == DlState.QUEUED -> t("Sırada…", "Queued…")
         st == DlState.DOWNLOADING -> "%${(task.progress * 100).toInt()}"
         st == DlState.VERIFYING -> t("Doğrulanıyor…", "Verifying…")
@@ -236,7 +236,10 @@ fun AppRow(s: Store, a: AppItem, onOpen: (String) -> Unit, showSource: Boolean =
             Text(a.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (st) Color.White else MaterialTheme.colorScheme.onSurface)
             Text(a.summary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (a.categories.isNotEmpty()) Row(Modifier.padding(top = 4.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { a.categories.take(1).forEach { Tag(I18n.category(it), s) } }
-            if (showSource) Box(Modifier.padding(top = 4.dp)) { SourceTag(a.source) }
+            if (showSource) {
+                if (s.isSteamOwned(a)) Text(t("Sahip olunan", "Owned"), Modifier.padding(top = 4.dp), fontSize = 11.sp, color = Steam.dim)
+                else Box(Modifier.padding(top = 4.dp)) { SourceTag(a.source) }
+            }
         }
         Spacer(Modifier.width(8.dp))
         if (s.isInstalled(a)) IconButton({ s.uninstall(ctx, a.pkg) }, Modifier.size(36.dp)) {

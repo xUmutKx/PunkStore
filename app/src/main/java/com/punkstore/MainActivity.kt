@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
     private val store by viewModels<Store>()
 
     private val notifPerm = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-    override fun onResume() { super.onResume(); store.refreshInstalled(); store.checkUpdates() }
+    override fun onResume() { super.onResume(); store.onForeground() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

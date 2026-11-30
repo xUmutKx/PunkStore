@@ -38,6 +38,7 @@ object GitHubRepo {
         "Aliucord/Aliucord" to "Mods", "NewPipe/NewPipe" to "Open source", "TeamNewPipe/NewPipe" to "Open source",
         "AntennaPod/AntennaPod" to "Open source", "Kotatsu/Kotatsu" to "Open source", "termux/termux-app" to "Open source",
         "aurora-oss/AuroraStore" to "Open source", "Droid-ify/Droid-ify" to "Open source", "Neo-Store/Neo-Store" to "Open source",
+        "gl:AuroraOSS/AuroraStore" to "Open source",
         "libre-tube/LibreTube" to "Open source", "mihonapp/mihon" to "Open source", "JunkFood02/Seal" to "Open source", "zhanghai/MaterialFiles" to "Open source",
         "Fox2Code/FoxMagiskModuleManager" to "Root", "j-hc/zygisk-detach" to "Root", "PerformanC/ReVancedXposed" to "Mods", "inotia00/revanced-manager" to "Mods",
     ).distinctBy { it.first.lowercase() }

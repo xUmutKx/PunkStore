@@ -3,6 +3,7 @@ package com.punkstore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Locale
 
 class SourceDiscoveryTest {
     @Test
@@ -27,5 +28,16 @@ class SourceDiscoveryTest {
         assertEquals(true, AppItem("org.example.app", "Example", source = "PLAY").hasDownloadableApk)
         assertEquals(true, AppItem("org.example.app", "Example", source = "GITHUB", apkUrl = "https://example.test/app.apk").hasDownloadableApk)
         assertEquals(false, AppItem("org.example.app", "Example", source = "GITHUB").hasDownloadableApk)
+    }
+
+    @Test
+    fun steamPricesUseTheDeviceCountry() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("de", "DE"))
+            assertEquals("de", SteamStoreApi.countryCode)
+        } finally {
+            Locale.setDefault(original)
+        }
     }
 }

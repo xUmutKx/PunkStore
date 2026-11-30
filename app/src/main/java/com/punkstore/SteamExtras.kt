@@ -47,7 +47,7 @@ object SteamExtraApi {
     suspend fun dlc(ids: List<String>): List<Dlc> = withContext(Dispatchers.IO) {
         ids.take(8).mapNotNull { id ->
             runCatching {
-                val d = get("https://store.steampowered.com/api/appdetails?appids=$id&cc=${if (I18n.isTr) "tr" else "us"}&l=$lang")[id]?.jsonObject?.get("data")?.jsonObject ?: return@runCatching null
+                val d = get("https://store.steampowered.com/api/appdetails?appids=$id&cc=${SteamStoreApi.countryCode}&l=$lang")[id]?.jsonObject?.get("data")?.jsonObject ?: return@runCatching null
                 val p = d["price_overview"]?.jsonObject
                 Dlc(id, d["name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null, d["header_image"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     p?.get("final_formatted")?.jsonPrimitive?.contentOrNull ?: if (d["is_free"]?.jsonPrimitive?.booleanOrNull == true) t("Ücretsiz", "Free") else "",

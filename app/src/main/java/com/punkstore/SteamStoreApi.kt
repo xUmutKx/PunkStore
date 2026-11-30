@@ -4,17 +4,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.Request
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
 
 /** Steam Mağaza genel API'si (anahtar gerektirmez): öne çıkanlar, arama, ayrıntı, değerlendirmeler. */
 object SteamStoreApi {
     private val lang get() = if (I18n.isTr) "turkish" else "english"
+    val countryCode: String
+        get() = Locale.getDefault().country.takeIf { it.matches(Regex("[A-Za-z]{2}")) }?.lowercase()
+            ?: if (I18n.isTr) "tr" else "us"
     /** Yaş doğrulaması / olgun içerik (VR dahil) için giriş yapmadan da tam veri gelsin. */
     private const val AGE_COOKIE = "birthtime=631152001; lastagecheckage=1-January-1990; wants_mature_content=1; mature_content=1"
     private fun get(url: String): JsonObject = http.newCall(Request.Builder().url(url).header("Cookie", AGE_COOKIE).build()).execute().use { r ->
         check(r.isSuccessful) { "Steam: ${r.code}" }; json.parseToJsonElement(r.body!!.string()).jsonObject
     }
 
-    private fun money(cur: String, cents: Int?): String = if (cents == null) "" else "%.2f %s".format(cents / 100.0, cur)
+    private fun money(cur: String, cents: Int?): String {
+        if (cents == null) return ""
+        val currency = runCatching { Currency.getInstance(cur) }.getOrNull()
+        val digits = currency?.defaultFractionDigits?.takeIf { it >= 0 } ?: 2
+        val amount = cents / Math.pow(10.0, digits.toDouble())
+        val format = NumberFormat.getCurrencyInstance(Locale.getDefault()).apply {
+            if (currency != null) this.currency = currency
+            minimumFractionDigits = digits
+            maximumFractionDigits = digits
+        }
+        return format.format(amount)
+    }
 
     private fun fromFeatured(o: JsonObject, upcoming: Boolean): AppItem? {
         val id = o["id"]?.jsonPrimitive?.long ?: return null
@@ -33,7 +50,7 @@ object SteamStoreApi {
     }
 
     suspend fun featured(): Map<String, List<AppItem>> = withContext(Dispatchers.IO) {
-        val d = get("https://store.steampowered.com/api/featuredcategories?cc=${if (I18n.isTr) "tr" else "us"}&l=$lang")
+        val d = get("https://store.steampowered.com/api/featuredcategories?cc=$countryCode&l=$lang")
         fun list(k: String, up: Boolean = false) = d[k]?.jsonObject?.get("items")?.jsonArray.orEmpty().mapNotNull { fromFeatured(it.jsonObject, up) }.distinctBy { it.pkg }
         mapOf("specials" to list("specials"), "top" to list("top_sellers"), "new" to list("new_releases"), "soon" to list("coming_soon", true))
     }
@@ -42,15 +59,22 @@ object SteamStoreApi {
     private suspend fun searchPages(q: String): List<AppItem> = withContext(Dispatchers.IO) {
         val out = ArrayList<AppItem>()
         for (start in listOf(0, 50, 100)) {
-            val d = runCatching { get("https://store.steampowered.com/search/results/?term=${java.net.URLEncoder.encode(q, "UTF-8")}&start=$start&count=50&json=1&l=$lang&cc=${if (I18n.isTr) "TR" else "US"}&infinite=1") }.getOrNull() ?: break
+            val d = runCatching { get("https://store.steampowered.com/search/results/?term=${java.net.URLEncoder.encode(q, "UTF-8")}&start=$start&count=50&json=1&l=$lang&cc=$countryCode&infinite=1") }.getOrNull() ?: break
             val items = d["items"]?.jsonArray.orEmpty()
             if (items.isEmpty()) break
             items.map { it.jsonObject }.forEach { o ->
                 val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@forEach
                 val id = Regex("/(?:apps|sub|bundles)/(\\d+)/").find(o["logo"]?.jsonPrimitive?.contentOrNull.orEmpty())?.groupValues?.get(1)?.toLongOrNull() ?: return@forEach
+                val priceObject = o["price"] as? JsonObject
+                val finalPrice = o["final_price"]?.jsonPrimitive?.intOrNull ?: priceObject?.get("final")?.jsonPrimitive?.intOrNull
+                val initialPrice = o["initial_price"]?.jsonPrimitive?.intOrNull ?: priceObject?.get("initial")?.jsonPrimitive?.intOrNull
+                val currency = o["currency"]?.jsonPrimitive?.contentOrNull ?: priceObject?.get("currency")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val discount = o["discount_percent"]?.jsonPrimitive?.intOrNull ?: 0
+                val price = if (finalPrice != null && finalPrice > 0 && currency.isNotBlank()) money(currency, finalPrice) else ""
                 out += AppItem(pkg = "steam:$id", name = name, source = "STEAM",
                     banner = "https://cdn.cloudflare.steamstatic.com/steam/apps/$id/header.jpg",
                     icon = "https://cdn.cloudflare.steamstatic.com/steam/apps/$id/library_600x900.jpg",
+                    price = price, origPrice = if (discount > 0 && currency.isNotBlank()) money(currency, initialPrice) else "", discount = discount,
                     web = "https://store.steampowered.com/app/$id", categories = listOf("Steam"))
             }
             if (items.size < 40) break
@@ -66,7 +90,7 @@ object SteamStoreApi {
     }
 
     private suspend fun searchTen(q: String): List<AppItem> = withContext(Dispatchers.IO) {
-        val d = get("https://store.steampowered.com/api/storesearch/?term=${java.net.URLEncoder.encode(q, "UTF-8")}&l=$lang&cc=${if (I18n.isTr) "TR" else "US"}")
+        val d = get("https://store.steampowered.com/api/storesearch/?term=${java.net.URLEncoder.encode(q, "UTF-8")}&l=$lang&cc=$countryCode")
         d["items"]?.jsonArray.orEmpty().map { it.jsonObject }.mapNotNull { o ->
             val id = o["id"]?.jsonPrimitive?.long ?: return@mapNotNull null
             val pr = o["price"]?.jsonObject
@@ -92,7 +116,18 @@ object SteamStoreApi {
     /** Açıklama, geliştirici, türler, ekran görüntüleri ve gerçek kullanıcı değerlendirme özeti. */
     suspend fun details(a: AppItem): AppItem = withContext(Dispatchers.IO) {
         val id = a.pkg.removePrefix("steam:")
-        val d = get("https://store.steampowered.com/api/appdetails?appids=$id&cc=${if (I18n.isTr) "tr" else "us"}&l=$lang")[id]?.jsonObject?.get("data")?.jsonObject ?: return@withContext spyOnly(a, id)
+        val d = get("https://store.steampowered.com/api/appdetails?appids=$id&cc=$countryCode&l=$lang")[id]?.jsonObject?.get("data")?.jsonObject ?: return@withContext spyOnly(a, id)
+        val priceOverview = d["price_overview"]?.jsonObject
+        val finalPrice = priceOverview?.get("final")?.jsonPrimitive?.intOrNull
+        val initialPrice = priceOverview?.get("initial")?.jsonPrimitive?.intOrNull
+        val discountPercent = priceOverview?.get("discount_percent")?.jsonPrimitive?.intOrNull ?: a.discount
+        val currency = priceOverview?.get("currency")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val isFree = d["is_free"]?.jsonPrimitive?.booleanOrNull == true
+        val price = when {
+            isFree -> t("Ücretsiz", "Free")
+            finalPrice != null && finalPrice > 0 && currency.isNotBlank() -> money(currency, finalPrice)
+            else -> a.price
+        }
         val genres = d["genres"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["description"]?.jsonPrimitive?.content }
         val cats = d["categories"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["description"]?.jsonPrimitive?.content }.take(6)
         val shots = d["screenshots"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject["path_full"]?.jsonPrimitive?.content }.take(10)
@@ -126,6 +161,9 @@ object SteamStoreApi {
             d["movies"]?.jsonArray?.firstOrNull()?.jsonObject?.let { mv -> (mv["mp4"]?.jsonObject?.get("max") ?: mv["webm"]?.jsonObject?.get("max"))?.jsonPrimitive?.contentOrNull?.let { put("movie", it) } }
         }
         a.copy(
+            price = price,
+            origPrice = if (discountPercent > 0 && initialPrice != null && currency.isNotBlank()) money(currency, initialPrice) else a.origPrice,
+            discount = discountPercent,
             extra = extra,
             description = d["about_the_game"]?.jsonPrimitive?.content?.ifBlank { null } ?: d["short_description"]?.jsonPrimitive?.content.orEmpty(),
             summary = d["short_description"]?.jsonPrimitive?.content.orEmpty(),

@@ -60,13 +60,13 @@ object AptoideRepo {
  * Cloudflare), with the address of their search for it.
  */
 object WebStores {
-    class W(val name: String, val url: (AppItem) -> String)
+    class W(val name: String, val host: String, val url: (AppItem) -> String)
     val all = listOf(
-        W("Uptodown") { "https://en.uptodown.com/android/search/" + URLEncoder.encode(it.name, "UTF-8") },
-        W("APKPure") { "https://apkpure.com/search?q=" + URLEncoder.encode(it.pkg, "UTF-8") },
-        W("APKMirror") { "https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s=" + URLEncoder.encode(it.pkg, "UTF-8") },
-        W("APKCombo") { "https://apkcombo.com/search/" + URLEncoder.encode(it.pkg, "UTF-8") },
-        W("TapTap") { "https://www.taptap.io/search/" + URLEncoder.encode(it.name, "UTF-8") },
+        W("Uptodown", "uptodown.com") { "https://en.uptodown.com/android/search/" + URLEncoder.encode(it.name, "UTF-8") },
+        W("APKPure", "apkpure.com") { "https://apkpure.com/search?q=" + URLEncoder.encode(it.pkg, "UTF-8") },
+        W("APKMirror", "apkmirror.com") { "https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s=" + URLEncoder.encode(it.pkg, "UTF-8") },
+        W("APKCombo", "apkcombo.com") { "https://apkcombo.com/search/" + URLEncoder.encode(it.pkg, "UTF-8") },
+        W("TapTap", "taptap.io") { "https://www.taptap.io/search/" + URLEncoder.encode(it.name, "UTF-8") },
     )
 }
 

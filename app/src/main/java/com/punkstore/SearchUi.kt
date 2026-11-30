@@ -38,17 +38,22 @@ private fun sourceFavicon(source: String) = when (source) {
     else -> null
 }
 
+@Composable
+private fun SourceIcon(source: String, size: Int = 16) {
+    val host = sourceFavicon(source)
+    if (host != null) {
+        AsyncImage("https://www.google.com/s2/favicons?domain=$host&sz=64", sourceName(source),
+            Modifier.size(size.dp).clip(RoundedCornerShape(3.dp)))
+    } else {
+        Box(Modifier.size(size.dp).clip(RoundedCornerShape(3.dp)).background(sourceColor(source)))
+    }
+}
+
 /** Source mark and name; the icon is fetched from the source's own host. */
 @Composable
 fun SourceTag(source: String, color: Color = Steam.dim) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val host = sourceFavicon(source)
-        if (host != null) {
-            AsyncImage("https://www.google.com/s2/favicons?domain=$host&sz=64", sourceName(source),
-                Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(sourceColor(source)))
-        } else {
-            Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(sourceColor(source)))
-        }
+        SourceIcon(source)
         Spacer(Modifier.width(6.dp))
         Text(sourceName(source), color = color, fontSize = 11.sp, maxLines = 1)
     }
@@ -94,6 +99,9 @@ fun SourcesRow(s: Store, a: AppItem) {
             Text(listOf(preferred.versionName, sizeText(preferred.apkSize)).filter { it.isNotBlank() }.joinToString(" · "),
                 color = Steam.dim, fontSize = 11.sp, maxLines = 1)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            available.map { it.source }.distinct().drop(1).take(4).forEach { SourceIcon(it, 14) }
+        }
         Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null,
             Modifier.clickable { expanded = !expanded }.padding(start = 8.dp).size(18.dp), tint = Steam.dim)
     }
@@ -111,20 +119,15 @@ fun SourcesRow(s: Store, a: AppItem) {
                         color = Steam.dim, fontSize = 11.sp, maxLines = 1)
                 }
             }
-            if (available.isEmpty()) {
-                WebStores.all.forEach { web ->
-                    val host = android.net.Uri.parse(web.url(a)).host
-                    Row(
-                        Modifier.fillMaxWidth().clickable { Browser.open(web.url(a)) }.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (host != null) {
-                            AsyncImage("https://www.google.com/s2/favicons?domain=$host&sz=64", web.name,
-                                Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)))
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(web.name, color = Steam.link, fontSize = 12.sp)
-                    }
+            WebStores.all.forEach { web ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { Browser.open(web.url(a)) }.padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage("https://www.google.com/s2/favicons?domain=${web.host}&sz=64", web.name,
+                        Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)))
+                    Spacer(Modifier.width(6.dp))
+                    Text(web.name, color = Steam.link, fontSize = 12.sp)
                 }
             }
         }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82
+- AMOLED black is off by default and can be enabled in settings; Steam pricing follows the device's country and currency.
+- Steam-owned games are labeled in the library. Returning to the app refreshes installed apps without blocking the UI and refreshes store data periodically.
+- GitHub/GitLab/Obtainium sources load by default and appear alongside direct APK sources; APKMirror and other verification-gated sites remain available via the system browser.
+
 ## 0.81
 - App pages check known sources for installable APKs and default to the Punk Store download/install queue; the source alternatives stay collapsed, with favicon icons and website fallbacks only when no downloadable result is available.
 - GitHub, GitLab and Obtainium-configured release results use declared Android package IDs to join the same app across repositories instead of appearing as unrelated apps.

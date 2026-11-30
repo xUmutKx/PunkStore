@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class SortBy(val tr: String, val en: String) { RELEVANCE("Önerilen", "Relevance"), UPDATED("Son güncellenen", "Recently updated"), NEWEST("En yeni", "Newest"), RATING("Puan", "Rating"), NAME("A-Z", "A-Z"), SIZE("Küçük boyut", "Smallest") }
 
@@ -41,7 +43,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     // Ayarlar
     var design by mutableStateOf(runCatching { Design.valueOf(prefs.getString("design", "STEAM")!!) }.getOrDefault(Design.STEAM))
         private set
-    var amoled by mutableStateOf(prefs.getBoolean("amoled", true)); private set
+    var amoled by mutableStateOf(prefs.getBoolean("amoled", false)); private set
     var dark by mutableStateOf(prefs.getBoolean("dark", true)); private set
     fun changeDesign(d: Design) { design = d; Steam.pal = palFor(d); Steam.material = !d.steam; prefs.edit().putString("design", d.name).apply() }
     fun changeAmoled(v: Boolean) { amoled = v; Steam.amoled = v; prefs.edit().putBoolean("amoled", v).apply() }
@@ -67,6 +69,19 @@ class Store(app: Application) : AndroidViewModel(app) {
                 .onFailure { error = it.message }
         }
     }
+
+    fun onForeground() {
+        refreshInstalled()
+        viewModelScope.launch {
+            installedRefreshJob?.join()
+            checkUpdates()
+            val now = System.currentTimeMillis()
+            if (now - lastForegroundRefresh < 15 * 60_000L) return@launch
+            lastForegroundRefresh = now
+            loadMore()
+            if (showSteam) loadSteamStore()
+        }
+    }
     fun googleLogout() { PlayRepo.logout(getApplication()); googleEmail = null; loadPlay() }
 
     // Kütüphaneye ekle (Steam gibi: kurulu olmasa da listede, "Yükle" düğmesiyle)
@@ -84,6 +99,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val libApps: List<AppItem> get() = (libAdded.mapNotNull { resolve(it) } + apps.filter { isInstalled(it) && it.pkg !in libAdded } + localApps + (if (showSteam) steamOwned else emptyList())).distinctBy { it.pkg }
 
     fun isWished(a: AppItem) = a.pkg in wishlist
+    fun isSteamOwned(a: AppItem) = a.source == "STEAM" && ownedGames.any { it.appId.toString() == a.pkg.removePrefix("steam:") }
     fun toggleWish(a: AppItem) {
         if (a.pkg in wishlist) wishlist.remove(a.pkg) else wishlist.add(0, a.pkg)
         prefs.edit().putString("wish", wishlist.joinToString(",")).apply()
@@ -249,26 +265,51 @@ class Store(app: Application) : AndroidViewModel(app) {
     var ghLoading by mutableStateOf(false); private set
     var ghExtra by mutableStateOf((prefs.getString("ghExtra", "") ?: "").split(',').filter { it.isNotBlank() }); private set
     private var ghSrcLoaded = false
+    private var ghMineLoading = false
+    private var ghSourcesLoading = false
+    private fun updateGithubLoading() { ghLoading = ghMineLoading || ghSourcesLoading }
+    private val ghSourcesMutex = Mutex()
+    private suspend fun ensureGithubSourcesLoaded() {
+        ghSourcesMutex.withLock {
+            if (!ghSrcLoaded) {
+                GitHubRepo.curatedItems(ghExtra).forEach(::putGithubItem)
+                ghSrcLoaded = true
+            }
+        }
+    }
     private var ghMineLoaded = false
     fun loadGithub() {
-        if (ghLoading || ghMineLoaded) return
-        ghLoading = true
-        viewModelScope.launch { runCatching { GitHubRepo.mine().forEach(::putGithubItem); ghMineLoaded = true }; ghLoading = false }
+        if (ghMineLoading || ghMineLoaded) return
+        ghMineLoading = true; updateGithubLoading()
+        viewModelScope.launch {
+            runCatching { GitHubRepo.mine().forEach(::putGithubItem); ghMineLoaded = true }
+            ghMineLoading = false; updateGithubLoading()
+        }
     }
     /** Reload button: ask GitHub again for my apps and the sources. */
     fun reloadGithub() {
-        if (ghLoading) return
-        ghLoading = true
+        if (ghMineLoading) return
+        ghMineLoading = true; updateGithubLoading()
         viewModelScope.launch {
             runCatching { GitHubRepo.mine().forEach(::putGithubItem) }
             if (ghSrcLoaded) runCatching { GitHubRepo.curatedItems(ghExtra).forEach(::putGithubItem) }
-            ghLoading = false
+            ghMineLoaded = true; ghMineLoading = false; updateGithubLoading()
         }
     }
     fun loadGithubSources() {
-        if (ghLoading || ghSrcLoaded) return
-        ghLoading = true; ghSrcLoaded = true
-        viewModelScope.launch { runCatching { GitHubRepo.curatedItems(ghExtra).forEach(::putGithubItem) }; ghLoading = false }
+        if (ghSourcesLoading || ghSrcLoaded) return
+        ghSourcesLoading = true; updateGithubLoading()
+        viewModelScope.launch {
+            try {
+                ensureGithubSourcesLoaded()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: t("GitHub kaynakları yüklenemedi", "Could not load GitHub sources")
+            } finally {
+                ghSourcesLoading = false; updateGithubLoading()
+            }
+        }
     }
     fun addGithub(full: String) {
         ghExtra = (ghExtra + full).distinct(); prefs.edit().putString("ghExtra", ghExtra.joinToString(",")).apply()
@@ -544,6 +585,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     val dl = DownloadQueue(this)
     var localApps by mutableStateOf<List<AppItem>>(emptyList()); private set
     private var localJob: kotlinx.coroutines.Job? = null
+    private var installedRefreshJob: kotlinx.coroutines.Job? = null
+    private var lastForegroundRefresh = 0L
 
     init {
         PlayRepo.customDispenser = dispenser
@@ -558,11 +601,12 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
         loadExtra()
         GitHubRepo.saved().forEach(::putGithubItem)   // saved GitHub copies show at once
+        loadGithubSources()
         loadMore()
         refreshInstalled()
         loadPlay()
         loadSteamStore()
-        checkUpdates()
+        lastForegroundRefresh = System.currentTimeMillis()
         viewModelScope.launch { kotlinx.coroutines.delay(8000); loadAwesome() }   // the awesome lists, once the first screen is up
         dl.restore()
         SteamLink.cookie = prefs.getString("steamCookie", "") ?: ""; steamLoggedIn = SteamLink.loggedIn
@@ -683,10 +727,22 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshInstalled() {
-        val pm = getApplication<Application>().packageManager
-        val now = pm.getInstalledPackages(0).associate { it.packageName to it.longVersionCode }
-        installed.keys.retainAll(now.keys); installed.putAll(now)
-        loadLocal()
+        if (installedRefreshJob?.isActive == true) return
+        installedRefreshJob = viewModelScope.launch {
+            try {
+                val now = withContext(Dispatchers.IO) {
+                    getApplication<Application>().packageManager.getInstalledPackages(0)
+                        .associate { it.packageName to it.longVersionCode }
+                }
+                installed.keys.retainAll(now.keys)
+                installed.putAll(now)
+                loadLocal()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: t("Kurulu uygulamalar yenilenemedi", "Could not refresh installed apps")
+            }
+        }
     }
 
     /** Katalogda olmayan, kullanıcının kurduğu (sistem dışı, açılabilir) uygulamalar: kütüphanede "Cihaz" kaynağıyla. */
@@ -727,6 +783,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Every known direct-APK result for this package, then exact package lookups on Play and Aptoide. */
     suspend fun sourcesOf(pkg: String): List<AppItem> = kotlinx.coroutines.coroutineScope {
+        ensureGithubSourcesLoaded()
         val ctx = getApplication<Application>()
         val known = (listOfNotNull(apps.firstOrNull { it.pkg == pkg }, playMap[pkg], aptoideMap[pkg]) +
             ghMap.values.filter { it.pkg == pkg || ghReal(it.pkg) == pkg })
