@@ -48,6 +48,8 @@ class SourceDiscoveryTest {
         assertEquals(false, hasCatalogUpdate(100, "1.19", 101, "1.19 (build 5)"))
         assertEquals(false, hasCatalogUpdate(100, "Claude 1.19", 101, "1.19"))
         assertEquals(true, hasCatalogUpdate(100, "1.2.3", 101, "1.2.4"))
+        assertEquals(false, Updater.isNewer("v1.19", "Claude v1.19 (build 5)"))
+        assertEquals(true, Updater.isNewer("v1.20", "Claude v1.19"))
     }
 
     @Test

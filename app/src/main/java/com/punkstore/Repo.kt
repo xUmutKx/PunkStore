@@ -3,6 +3,7 @@ package com.punkstore
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -55,56 +56,60 @@ object FdroidRepo {
     suspend fun refresh(c: Context, onProgress: (Float) -> Unit): List<AppItem> = refresh(c, MAIN_REPO, onProgress)
 
     @OptIn(ExperimentalSerializationApi::class)
-    suspend fun refresh(c: Context, rd: RepoDef, onProgress: (Float) -> Unit): List<AppItem> = withContext(Dispatchers.IO) {
-        refreshLocks.computeIfAbsent(rd.id) { Mutex() }.withLock {
-            val tmp = File(c.cacheDir, "index-v2-${rd.id}.json.gz")
-            val staged = File(c.filesDir, "${cacheFile(c, rd).name}.tmp")
-            try {
-                tmp.parentFile?.let { check(it.isDirectory || it.mkdirs()) }
-                val req = Request.Builder().url("${rd.url}/index-v2.json").header("Accept-Encoding", "identity").build()
-                http.newCall(req).execute().use { r ->
-                    check(r.isSuccessful) { t("${rd.name} indeksi alınamadı: ${r.code}", "Could not fetch the ${rd.name} index: ${r.code}") }
-                    val body = r.body!!
-                    val total = body.contentLength().coerceAtLeast(1)
-                    var read = 0L
-                    var reported = 0f
-                    tmp.outputStream().use { o ->
-                        body.byteStream().use { i ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = i.read(buf); if (n < 0) break
-                                o.write(buf, 0, n); read += n
-                                val progress = (read.toFloat() / total).coerceAtMost(0.9f)
-                                if (progress - reported >= 0.01f) {
-                                    reported = progress
-                                    onProgress(progress)
+    suspend fun refresh(c: Context, rd: RepoDef, onProgress: (Float) -> Unit): List<AppItem> {
+        val callerContext = currentCoroutineContext()
+        return withContext(Dispatchers.IO) {
+            refreshLocks.computeIfAbsent(rd.id) { Mutex() }.withLock {
+                suspend fun reportProgress(value: Float) = withContext(callerContext) { onProgress(value) }
+                val tmp = File(c.cacheDir, "index-v2-${rd.id}.json.gz")
+                val staged = File(c.filesDir, "${cacheFile(c, rd).name}.tmp")
+                try {
+                    tmp.parentFile?.let { check(it.isDirectory || it.mkdirs()) }
+                    val req = Request.Builder().url("${rd.url}/index-v2.json").header("Accept-Encoding", "identity").build()
+                    http.newCall(req).execute().use { r ->
+                        check(r.isSuccessful) { t("${rd.name} indeksi alınamadı: ${r.code}", "Could not fetch the ${rd.name} index: ${r.code}") }
+                        val body = r.body!!
+                        val total = body.contentLength().coerceAtLeast(1)
+                        var read = 0L
+                        var reported = 0f
+                        tmp.outputStream().use { o ->
+                            body.byteStream().use { i ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = i.read(buf); if (n < 0) break
+                                    o.write(buf, 0, n); read += n
+                                    val progress = (read.toFloat() / total).coerceAtMost(0.9f)
+                                    if (progress - reported >= 0.01f) {
+                                        reported = progress
+                                        reportProgress(progress)
+                                    }
                                 }
                             }
                         }
                     }
+                    reportProgress(0.92f)
+                    val isGz = tmp.inputStream().use { it.read() == 0x1f && it.read() == 0x8b }
+                    val idx: IndexV2 = tmp.inputStream().buffered().let { raw ->
+                        (if (isGz) GZIPInputStream(raw) else raw).use { json.decodeFromStream(IndexV2.serializer(), it) }
+                    }
+                    val list = idx.packages.mapNotNull { (pkg, p) -> toItem(pkg, p, rd) }
+                    staged.writeText(json.encodeToString(ListSerializer(AppItem.serializer()), list))
+                    try {
+                        Files.move(staged.toPath(), cacheFile(c, rd).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(staged.toPath(), cacheFile(c, rd).toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                    reportProgress(1f)
+                    list
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    CrashLog.record(c, "${rd.name} index refresh", e)
+                    throw e
+                } finally {
+                    tmp.delete()
+                    staged.delete()
                 }
-                onProgress(0.92f)
-                val isGz = tmp.inputStream().use { it.read() == 0x1f && it.read() == 0x8b }
-                val idx: IndexV2 = tmp.inputStream().buffered().let { raw ->
-                    (if (isGz) GZIPInputStream(raw) else raw).use { json.decodeFromStream(IndexV2.serializer(), it) }
-                }
-                val list = idx.packages.mapNotNull { (pkg, p) -> toItem(pkg, p, rd) }
-                staged.writeText(json.encodeToString(ListSerializer(AppItem.serializer()), list))
-                try {
-                    Files.move(staged.toPath(), cacheFile(c, rd).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(staged.toPath(), cacheFile(c, rd).toPath(), StandardCopyOption.REPLACE_EXISTING)
-                }
-                onProgress(1f)
-                list
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                CrashLog.record(c, "${rd.name} index refresh", e)
-                throw e
-            } finally {
-                tmp.delete()
-                staged.delete()
             }
         }
     }

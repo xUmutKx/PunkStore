@@ -35,10 +35,15 @@ object AutoUpdate {
     suspend fun run(c: Context) {
         val pm = c.packageManager
         var selfLast: AppItem? = null
-        val installedPackages = pm.getInstalledPackages(0).associateBy { it.packageName }
+        val queryFlags = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS
+        val installedPackages = pm.getInstalledPackages(queryFlags)
+            .filter { it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED != 0 }
+            .associateBy { it.packageName }
         val installed = installedPackages.mapValues { it.value.longVersionCode }
         val ignored = (prefs(c).getString("ignored", "") ?: "").split(',').toSet()
-        val fd = FdroidRepo.cached(c).orEmpty()
+        val fd = (listOf(MAIN_REPO) + EXTRA_REPOS)
+            .flatMap { FdroidRepo.cached(c, it).orEmpty() }
+            .distinctBy { it.pkg }
         val todo = fd.filter { a ->
             val current = installedPackages[a.pkg]
             a.pkg !in ignored && current != null &&
@@ -46,7 +51,11 @@ object AutoUpdate {
         }.toMutableList()
         // Play'den kurulanlar (F-Droid'de olmayan, sistem dışı)
         runCatching {
-            val rest = installed.keys.filter { k -> fd.none { it.pkg == k } && k !in ignored && !k.startsWith("com.android.") && !k.startsWith("android") && pm.getLaunchIntentForPackage(k) != null }
+            val rest = installed.keys.filter { pkg ->
+                val info = installedPackages[pkg] ?: return@filter false
+                fd.none { it.pkg == pkg } && pkg !in ignored && pkg != c.packageName &&
+                    (info.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 || !info.applicationInfo.enabled)
+            }
             rest.chunked(40).forEach { chunk ->
                 PlayRepo.details(c, chunk).filter { app ->
                     val current = installedPackages[app.pkg]
@@ -71,7 +80,7 @@ object AutoUpdate {
                 val existing = todo.any { it.pkg == a.pkg || it.pkg == real }
                 val installedSource = prefs(c).getString("installed_source_$real", null)
                     ?: prefs(c).getString("wm_$real", null)?.split('\u0001')?.getOrNull(4)
-                val preferGithub = isForgeReleaseSource(installedSource.orEmpty())
+                val preferGithub = installedSource == null || isForgeReleaseSource(installedSource.orEmpty())
                 val cur = installedPackages[real]?.versionName ?: return@forEach
                 if (Updater.isNewer(a.versionName, cur)) {
                     if (real == pkgName) selfLast = a

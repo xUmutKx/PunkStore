@@ -77,6 +77,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         refreshInstalled()
         viewModelScope.launch {
             installedRefreshJob?.join()
+            if (FdroidRepo.cacheAgeMs(getApplication()) > 6 * 3600_000L) refresh()
             checkUpdates()
             val now = System.currentTimeMillis()
             if (now - lastForegroundRefresh < 15 * 60_000L) return@launch
@@ -242,14 +243,28 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun checkUpdates(force: Boolean = false) {
         if (checking) return
         if (!force && System.currentTimeMillis() - lastCheck < intervalH * 3600_000L) return
-        if (force) reloadGithub()
         checking = true
         viewModelScope.launch {
             try {
                 val ctx = getApplication<Application>()
-                if (FdroidRepo.cacheAgeMs(ctx) > 6 * 3600_000L) runCatching { fdroid = FdroidRepo.refresh(ctx) { } }
+                catalogRefreshJob?.join()
+                refreshInstalled()
+                installedRefreshJob?.join()
+                if (!loading && FdroidRepo.cacheAgeMs(ctx) > 6 * 3600_000L) {
+                    runCatching { fdroid = FdroidRepo.refresh(ctx) { } }
+                        .onFailure { CrashLog.record(ctx, "F-Droid update check refresh", it) }
+                }
+                try {
+                    refreshGithubForUpdates()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e.message ?: t("GitHub sürümleri denetlenemedi", "Could not check GitHub releases")
+                    CrashLog.record(ctx, "GitHub release update check", e)
+                }
                 runCatching {
-                    val mine = installed.keys.filter { k -> fdroid.none { it.pkg == k } && !k.startsWith("com.android.") && !k.startsWith("android") }
+                    val known = (fdroid + more).mapTo(HashSet()) { it.pkg }
+                    val mine = installedPlayCandidates(ctx, known)
                     mine.chunked(40).forEach { addPlay(PlayRepo.details(ctx, it)) }
                 }
                 runCatching { selfUpdate = Updater.checkSelf(ctx, installed[ctx.packageName] ?: 0L) }
@@ -289,6 +304,30 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var ghSourcesLoading = false
     private fun updateGithubLoading() { ghLoading = ghMineLoading || ghSourcesLoading }
     private val ghSourcesMutex = Mutex()
+    private val ghUpdateMutex = Mutex()
+    private suspend fun refreshGithubForUpdates() = ghUpdateMutex.withLock {
+        ghMineLoading = true
+        ghSourcesLoading = true
+        updateGithubLoading()
+        try {
+            val ctx = getApplication<Application>()
+            val extra = ghExtra.toList()
+            val (sources, mine) = kotlinx.coroutines.coroutineScope {
+                val sourceJob = async { GitHubRepo.curatedItems(extra) }
+                val mineJob = async { GitHubRepo.mine() }
+                sourceJob.await() to mineJob.await()
+            }
+            sources.forEach(::putGithubItem)
+            mine.forEach(::putGithubItem)
+            PunkWidgets.save(ctx, mine)
+            ghSrcLoaded = true
+            ghMineLoaded = true
+        } finally {
+            ghMineLoading = false
+            ghSourcesLoading = false
+            updateGithubLoading()
+        }
+    }
     private suspend fun ensureGithubSourcesLoaded() {
         ghSourcesMutex.withLock {
             if (!ghSrcLoaded) {
@@ -608,6 +647,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     var localApps by mutableStateOf<List<AppItem>>(emptyList()); private set
     private var localJob: kotlinx.coroutines.Job? = null
     private var installedRefreshJob: kotlinx.coroutines.Job? = null
+    private var catalogRefreshJob: kotlinx.coroutines.Job? = null
     private var lastForegroundRefresh = 0L
 
     init {
@@ -668,14 +708,20 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() {
-        if (loading) return
+        if (catalogRefreshJob?.isActive == true) return
         loading = true; error = null; progress = 0f
-        viewModelScope.launch {
-            runCatching { FdroidRepo.refresh(getApplication()) { progress = it } }
-                .onSuccess { fdroid = it }
-                .onFailure { error = it.message ?: t("Bilinmeyen hata", "Unknown error") }
-            loading = false
-            refreshInstalled()
+        catalogRefreshJob = viewModelScope.launch {
+            try {
+                fdroid = FdroidRepo.refresh(getApplication()) { progress = it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: t("Bilinmeyen hata", "Unknown error")
+                CrashLog.record(getApplication(), "F-Droid catalog refresh", e)
+            } finally {
+                loading = false
+                refreshInstalled()
+            }
         }
     }
 
@@ -697,6 +743,21 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     private fun addPlay(l: List<AppItem>) { playMap = playMap + l.associateBy { it.pkg }; saveExtra() }
+
+    private suspend fun installedPlayCandidates(ctx: Context, excluded: Set<String>): List<String> = withContext(Dispatchers.IO) {
+        val pm = ctx.packageManager
+        val flags = android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
+            android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
+        pm.getInstalledApplications(flags).asSequence()
+            .filter { app ->
+                app.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED != 0 &&
+                    app.packageName != ctx.packageName && app.packageName !in excluded &&
+                    (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 ||
+                        !app.enabled || pm.getLaunchIntentForPackage(app.packageName) != null)
+            }
+            .map { it.packageName }
+            .toList()
+    }
 
     /** Play + Steam'den gelen sonuçlar yenilemede kaybolmasın: diske yaz, açılışta geri yükle. */
     private val extraFile get() = java.io.File(getApplication<Application>().filesDir, "extra-cache.json")
@@ -727,7 +788,8 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // daha fazla uygulama: diğer listeler (çok satan ücretli, trend, en çok kazanan)
                 for (games in listOf(false, true)) for (ch in listOf(com.aurora.gplayapi.helpers.contracts.TopChartsContract.Chart.TOP_GROSSING, com.aurora.gplayapi.helpers.contracts.TopChartsContract.Chart.MOVERS_SHAKERS, com.aurora.gplayapi.helpers.contracts.TopChartsContract.Chart.TOP_SELLING_PAID))
                     runCatching { addPlay(PlayRepo.chart(ctx, games, ch)) }
-                val mine = installed.keys.filter { k -> fdroid.none { it.pkg == k } && !k.startsWith("com.android.") && !k.startsWith("android") }
+                val known = (fdroid + more).mapTo(HashSet()) { it.pkg }
+                val mine = installedPlayCandidates(ctx, known)
                 mine.chunked(40).forEach { addPlay(PlayRepo.details(ctx, it)) }
             }.onFailure { playError = "Google Play: " + (it.message ?: t("Bilinmeyen hata", "Unknown error")) }
             playLoading = false
@@ -761,7 +823,12 @@ class Store(app: Application) : AndroidViewModel(app) {
                 do {
                     installedRefreshPending = false
                     val now = withContext(Dispatchers.IO) {
-                        getApplication<Application>().packageManager.getInstalledPackages(0)
+                        getApplication<Application>().packageManager.getInstalledPackages(
+                            android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
+                                android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
+                        ).filter {
+                            it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED != 0
+                        }
                     }
                     val codes = now.associate { it.packageName to it.longVersionCode }
                     val names = now.associate { it.packageName to it.versionName.orEmpty() }
@@ -786,7 +853,15 @@ class Store(app: Application) : AndroidViewModel(app) {
             localApps = withContext(Dispatchers.IO) {
                 val pm = getApplication<Application>().packageManager
                 runCatching {
-                    pm.getInstalledApplications(0).filter { ai -> ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 && ai.packageName != getApplication<Application>().packageName && pm.getLaunchIntentForPackage(ai.packageName) != null }
+                    pm.getInstalledApplications(
+                        android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
+                            android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
+                    ).filter { ai ->
+                        ai.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED != 0 &&
+                            ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 &&
+                            ai.packageName != getApplication<Application>().packageName &&
+                            pm.getLaunchIntentForPackage(ai.packageName) != null
+                    }
                         .map { ai -> AppItem(ai.packageName, pm.getApplicationLabel(ai).toString(), source = "LOCAL", versionCode = installed[ai.packageName] ?: 0,
                             updated = runCatching { pm.getPackageInfo(ai.packageName, 0).lastUpdateTime }.getOrDefault(0L), apkSize = runCatching { java.io.File(ai.sourceDir).length() }.getOrDefault(0L)) }
                         .sortedBy { it.name.lowercase() }
@@ -800,12 +875,16 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun isInstalled(a: AppItem) = installed.containsKey(a.pkg) || installed.containsKey(ghReal(a.pkg))
     fun hasUpdate(a: AppItem): Boolean {
         if (a.pkg in ignored || ghReal(a.pkg) in ignored) return false
-        val code = installed[a.pkg]
-        val installedName = installedVersionNames[a.pkg] ?: runCatching {
-            getApplication<Application>().packageManager.getPackageInfo(a.pkg, 0).versionName.orEmpty()
-        }.getOrDefault("")
-        val namedUpdate = code?.let {
-            hasCatalogUpdate(it, installedName, a.versionCode, a.versionName)
+        val current = installed[a.pkg]?.let { it to installedVersionNames[a.pkg].orEmpty() } ?: runCatching {
+            val info = getApplication<Application>().packageManager.getPackageInfo(
+                a.pkg,
+                android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
+                    android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
+            )
+            info.longVersionCode to info.versionName.orEmpty()
+        }.getOrNull()
+        val namedUpdate = current?.let { (code, installedName) ->
+            hasCatalogUpdate(code, installedName, a.versionCode, a.versionName)
         } == true
         return namedUpdate || ghUpdate(a)
     }
@@ -814,7 +893,16 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (a.source != "GITHUB" && a.source != "GITLAB" && a.source != "CODEBERG" && a.source != "OBTAINIUM") return false
         val real = ghReal(a.pkg)
         if (isForgePkg(real) || real == getApplication<Application>().packageName || !installed.containsKey(real)) return false
-        return runCatching { Updater.isNewer(a.versionName, getApplication<Application>().packageManager.getPackageInfo(real, 0).versionName.orEmpty()) }.getOrDefault(false)
+        return runCatching {
+            Updater.isNewer(
+                a.versionName,
+                getApplication<Application>().packageManager.getPackageInfo(
+                    real,
+                    android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
+                        android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
+                ).versionName.orEmpty()
+            )
+        }.getOrDefault(false)
     }
     fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg]
 

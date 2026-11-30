@@ -22,7 +22,8 @@ object Updater {
     /** True when version text [a] (a tag like v1.0.123) is newer than [b]. */
     fun isNewer(a: String, b: String) = newer(ver(a), ver(b))
 
-    private fun ver(s: String) = s.trimStart('v', 'V').split('.', '-').mapNotNull { it.toIntOrNull() }
+    private fun ver(s: String) = Regex("""\d+(?:\.\d+)*""").find(s.trimStart('v', 'V'))?.value
+        ?.split('.')?.mapNotNull { it.toIntOrNull() }.orEmpty()
     private fun newer(a: List<Int>, b: List<Int>): Boolean { for (i in 0 until maxOf(a.size, b.size)) { val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }; if (x != y) return x > y }; return false }
 
     /** Yeni sürüm varsa indirilecek APK'yı AppItem olarak döndürür. */

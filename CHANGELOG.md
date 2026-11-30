@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.87
+- Keep catalog refresh state reliable across background/foreground transitions and marshal progress updates to the UI dispatcher.
+- Refresh the F-Droid catalog when stale on return, and refresh installed-package data before update checks.
+- Include disabled/hidden installed packages in update discovery and check apps without launcher icons.
+- Await GitHub/GitLab release refresh during manual checks; compare numeric version components even when version names contain labels.
+
 ## 0.86
 - Serialize F-Droid index refreshes and publish the parsed cache atomically to prevent missing temporary-index files.
 - Throttle index progress updates, log failures, and expose on-device crash logs in Settings.
