@@ -62,16 +62,14 @@ object AutoUpdate {
 
     private suspend fun update(c: Context, a: AppItem) {
         val dir = File(c.cacheDir, "auto/${a.pkg}").apply { deleteRecursively(); mkdirs() }
+        // the same small files as the download queue: Play's compressed copies, the phone's own processor only
         val files: List<DlFile> = if (a.source == "PLAY") {
-            val abis = android.os.Build.SUPPORTED_ABIS.map { it.replace('-', '_') }
-            val re = Regex("(?<![a-z0-9])(arm64_v8a|armeabi_v7a|x86_64|x86)(?![a-z0-9])", RegexOption.IGNORE_CASE)
-            PlayRepo.files(c, a).filter { it.type == com.aurora.gplayapi.data.models.PlayFile.Type.BASE || it.type == com.aurora.gplayapi.data.models.PlayFile.Type.SPLIT }
-                .filter { f -> val m = re.find(f.name)?.value?.lowercase(); m == null || m in abis }.map { DlFile(it.url, it.name, it.size, it.sha256) }
+            DownloadQueue.playFiles(c, a)
         } else listOf(DlFile(a.apkUrl, "base", a.apkSize, a.apkSha256))
         check(files.isNotEmpty())
         val out = files.mapIndexed { i, f ->
             val dest = File(dir, "$i.apk")
-            DownloadQueue.fetch(f.url, dest, f.size) { }
+            DownloadQueue.fetchFile(f, dest)
             check(DownloadQueue.verify(dest, f.sha256)) { "sha" }
             dest
         }

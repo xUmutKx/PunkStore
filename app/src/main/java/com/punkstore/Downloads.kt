@@ -230,33 +230,6 @@ class DownloadQueue(private val s: Store) {
         if (tasks[a.pkg]?.state == DlState.DONE) tasks.remove(a.pkg)
     }
 
-    /**
-     * What Play itself puts on a phone: the splits of this screen's density and of the phone's languages only. Without this every density and
-     * every language came down, and the download was far larger than the one from Play.
-     */
-    private fun lean(c: Context, l: List<com.aurora.gplayapi.data.models.PlayFile>): List<com.aurora.gplayapi.data.models.PlayFile> {
-        val dens = listOf("ldpi", "mdpi", "tvdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
-        val dpi = c.resources.displayMetrics.densityDpi
-        val want = when { dpi <= 120 -> "ldpi"; dpi <= 160 -> "mdpi"; dpi <= 213 -> "tvdpi"; dpi <= 240 -> "hdpi"; dpi <= 320 -> "xhdpi"; dpi <= 480 -> "xxhdpi"; else -> "xxxhdpi" }
-        val densRe = Regex("(?<![a-z0-9])(" + dens.joinToString("|") + ")(?![a-z0-9])", RegexOption.IGNORE_CASE)
-        val langs = buildSet {
-            val ll = c.resources.configuration.locales
-            for (i in 0 until ll.size()) add(ll[i].language.lowercase())
-            add("en")
-        }
-        val langRe = Regex("config\\.([a-z]{2,3})(?:[_-][A-Za-z0-9]{2,4})?(?![A-Za-z0-9_])")
-        val withDensity = l.filter { densRe.containsMatchIn(it.name) }
-        val keepDensity = if (withDensity.isEmpty()) null else (withDensity.firstOrNull { densRe.find(it.name)?.value.equals(want, true) }?.let { densRe.find(it.name)!!.value.lowercase() }
-            ?: withDensity.mapNotNull { densRe.find(it.name)?.value?.lowercase() }.minByOrNull { Math.abs(dens.indexOf(it) - dens.indexOf(want)) })
-        val out = l.filter { f ->
-            val d = densRe.find(f.name)?.value?.lowercase()
-            if (d != null) return@filter d == keepDensity
-            val lg = langRe.find(f.name.lowercase())?.groupValues?.get(1)
-            lg == null || lg in langs
-        }
-        return if (out.any { it.type == com.aurora.gplayapi.data.models.PlayFile.Type.BASE }) out else l
-    }
-
     private fun exportToDownloads(c: Context, a: AppItem, files: List<File>): String {
         val base = (a.name.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { a.pkg } + "-" + a.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")).trim('-')
         val single = files.size == 1
@@ -283,17 +256,7 @@ class DownloadQueue(private val s: Store) {
     private fun fileFor(dir: File, i: Int, f: DlFile) = File(dir, "$i-${f.name.ifBlank { "base" }.replace('/', '_').removeSuffix(".apk")}.apk")
 
     private suspend fun resolveFiles(a: AppItem): List<DlFile> = if (a.source == "PLAY") {
-        val abis = android.os.Build.SUPPORTED_ABIS.map { it.replace('-', '_').lowercase() }
-        val abiRe = Regex("(?<![a-z0-9])(arm64_v8a|armeabi_v7a|x86_64|x86)(?![a-z0-9])", RegexOption.IGNORE_CASE)
-        val packed = PlayRepo.filesPacked(ctx, a)
-            .filter { it.file.type == com.aurora.gplayapi.data.models.PlayFile.Type.BASE || it.file.type == com.aurora.gplayapi.data.models.PlayFile.Type.SPLIT }
-        // only the phone's own processor: a 64-bit phone also lists the 32-bit one, and both libraries came down (twice the size for apps with native code)
-        val offered = packed.mapNotNull { abiRe.find(it.file.name)?.value?.lowercase() }.toSet()
-        val bestAbi = abis.firstOrNull { it in offered }
-        val l = packed.filter { p -> val m = abiRe.find(p.file.name)?.value?.lowercase(); m == null || m == bestAbi }
-            .let { ps -> val kept = lean(ctx, ps.map { it.file }).toSet(); ps.filter { it.file in kept } }
-        check(l.isNotEmpty()) { t("İndirilebilir dosya yok (ücretli ya da bölgeye kapalı olabilir)", "Nothing to download (may be paid or region-locked)") }
-        l.map { DlFile(it.file.url, it.file.name, it.file.size, it.file.sha256, it.gzUrl, it.gzSize) }
+        playFiles(ctx, a)
     } else {
         // an entry from an awesome list only names a GitHub repo: its latest release is looked up now (one request), not for every entry up front
         var item = a
@@ -333,6 +296,63 @@ class DownloadQueue(private val s: Store) {
             val found = mutableSetOf<String>()
             files.forEach { f -> runCatching { java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().forEach { en -> if (en.name.startsWith("lib/") && en.name.count { it == '/' } >= 2) found.add(en.name.split('/')[1]) } } } }
             return found.isEmpty() || found.any { it in android.os.Build.SUPPORTED_ABIS }
+        }
+
+        /**
+         * The Play files to fetch for this phone: the base and the splits of its own processor (only the first one it supports), screen density and
+         * languages, each with Play's compressed copy when there is one. Used by the download queue and by the updates in the background.
+         */
+        suspend fun playFiles(ctx: Context, a: AppItem): List<DlFile> {
+            val abis = android.os.Build.SUPPORTED_ABIS.map { it.replace('-', '_').lowercase() }
+            val abiRe = Regex("(?<![a-z0-9])(arm64_v8a|armeabi_v7a|x86_64|x86)(?![a-z0-9])", RegexOption.IGNORE_CASE)
+            val packed = PlayRepo.filesPacked(ctx, a)
+                .filter { it.file.type == com.aurora.gplayapi.data.models.PlayFile.Type.BASE || it.file.type == com.aurora.gplayapi.data.models.PlayFile.Type.SPLIT }
+            // only the phone's own processor: a 64-bit phone also lists the 32-bit one, and both libraries came down (twice the size for apps with native code)
+            val offered = packed.mapNotNull { abiRe.find(it.file.name)?.value?.lowercase() }.toSet()
+            val bestAbi = abis.firstOrNull { it in offered }
+            val l = packed.filter { p -> val m = abiRe.find(p.file.name)?.value?.lowercase(); m == null || m == bestAbi }
+                .let { ps -> val kept = lean(ctx, ps.map { it.file }).toSet(); ps.filter { it.file in kept } }
+            check(l.isNotEmpty()) { t("İndirilebilir dosya yok (ücretli ya da bölgeye kapalı olabilir)", "Nothing to download (may be paid or region-locked)") }
+            return l.map { DlFile(it.file.url, it.file.name, it.file.size, it.file.sha256, it.gzUrl, it.gzSize) }
+        }
+
+        /** Fetches [f] to [dest]: Play's compressed copy unpacked when there is one (the plain file when it cannot be used). */
+        suspend fun fetchFile(f: DlFile, dest: File, onBytes: (Long) -> Unit = {}) {
+            if (f.packed && !dest.exists()) {
+                val gz = File(dest.path + ".gz")
+                val ok = runCatching { fetch(f.gzUrl, gz, f.gzSize) { onBytes(it) }; withContext(Dispatchers.IO) { unpack(gz, dest) } }.getOrDefault(false)
+                gz.delete()
+                if (ok) return
+                dest.delete()
+            }
+            fetch(f.url, dest, f.size) { onBytes(it) }
+        }
+
+        /**
+         * What Play itself puts on a phone: the splits of this screen's density and of the phone's languages only. Without this every density and
+         * every language came down, and the download was far larger than the one from Play.
+         */
+            fun lean(c: Context, l: List<com.aurora.gplayapi.data.models.PlayFile>): List<com.aurora.gplayapi.data.models.PlayFile> {
+            val dens = listOf("ldpi", "mdpi", "tvdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+            val dpi = c.resources.displayMetrics.densityDpi
+            val want = when { dpi <= 120 -> "ldpi"; dpi <= 160 -> "mdpi"; dpi <= 213 -> "tvdpi"; dpi <= 240 -> "hdpi"; dpi <= 320 -> "xhdpi"; dpi <= 480 -> "xxhdpi"; else -> "xxxhdpi" }
+            val densRe = Regex("(?<![a-z0-9])(" + dens.joinToString("|") + ")(?![a-z0-9])", RegexOption.IGNORE_CASE)
+            val langs = buildSet {
+                val ll = c.resources.configuration.locales
+                for (i in 0 until ll.size()) add(ll[i].language.lowercase())
+                add("en")
+            }
+            val langRe = Regex("config\\.([a-z]{2,3})(?:[_-][A-Za-z0-9]{2,4})?(?![A-Za-z0-9_])")
+            val withDensity = l.filter { densRe.containsMatchIn(it.name) }
+            val keepDensity = if (withDensity.isEmpty()) null else (withDensity.firstOrNull { densRe.find(it.name)?.value.equals(want, true) }?.let { densRe.find(it.name)!!.value.lowercase() }
+                ?: withDensity.mapNotNull { densRe.find(it.name)?.value?.lowercase() }.minByOrNull { Math.abs(dens.indexOf(it) - dens.indexOf(want)) })
+            val out = l.filter { f ->
+                val d = densRe.find(f.name)?.value?.lowercase()
+                if (d != null) return@filter d == keepDensity
+                val lg = langRe.find(f.name.lowercase())?.groupValues?.get(1)
+                lg == null || lg in langs
+            }
+            return if (out.any { it.type == com.aurora.gplayapi.data.models.PlayFile.Type.BASE }) out else l
         }
 
         /** Unpacks a gzip file into [dest] (through a temporary file); false when it is not gzip (then the plain file is fetched instead). */

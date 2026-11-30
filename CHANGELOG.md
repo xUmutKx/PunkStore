@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.78
+- Updates in the background download the small files too (Play's compressed copies, the phone's own processor only): they still fetched the plain files of every processor.
+
 ## 0.77
 - Google Play apps download at about Play's own size: Play's compressed copy of each file is fetched and unpacked on the phone (the plain files came down, about three times bigger); when a compressed copy cannot be used the plain file is fetched as before. The download line shows the APK size it unpacks to beside what comes down.
 - Only the phone's own processor's libraries come down (a 64-bit phone also lists the 32-bit one, and both came down).
