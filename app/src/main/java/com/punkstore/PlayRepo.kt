@@ -238,7 +238,7 @@ object PlayRepo {
         val h = PurchaseHelper(au).using(client)
         runCatching { h.acquire(a.pkg, a.versionCode, a.offerType) }
         val token = runCatching { h.getDeliveryToken(a.pkg, a.versionCode, a.offerType, null) }.getOrNull()
-        val r = runCatching { h.getDeliveryResponse(a.pkg, null, null, a.versionCode, a.offerType, com.aurora.gplayapi.Constants.PatchFormat.GZIPPED_BSDIFF, token, null) }.getOrNull()
+        val r = runCatching { h.getDeliveryResponse(a.pkg, null, null, a.versionCode, a.offerType, com.aurora.gplayapi.Constants.PatchFormat.GZIPPED_BSDIFF, token ?: "", null) }.getOrNull()
         val d = r?.takeIf { it.status == 1 && it.hasAppDeliveryData() }?.appDeliveryData
         if (d == null || d.downloadUrl.isNullOrBlank()) return@withAuth PurchaseHelper(au).using(client).purchase(a.pkg, a.versionCode, a.offerType).filter { it.url.isNotBlank() }.map { Packed(it, "", 0L) }
         buildList {

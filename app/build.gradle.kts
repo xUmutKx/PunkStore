@@ -47,4 +47,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.gitlab.AuroraOSS:gplayapi:3.6.3")
+    // the delivery data of Play (its compressed files) is read directly: its protobuf classes have to be on the compile path too (gplayapi keeps them to run time)
+    implementation("com.google.protobuf:protobuf-javalite:4.34.1")
 }
