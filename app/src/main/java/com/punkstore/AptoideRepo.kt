@@ -66,12 +66,13 @@ object WebStores {
         W("APKPure") { "https://apkpure.com/search?q=" + URLEncoder.encode(it.pkg, "UTF-8") },
         W("APKMirror") { "https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s=" + URLEncoder.encode(it.pkg, "UTF-8") },
         W("APKCombo") { "https://apkcombo.com/search/" + URLEncoder.encode(it.pkg, "UTF-8") },
+        W("TapTap") { "https://www.taptap.io/search/" + URLEncoder.encode(it.name, "UTF-8") },
     )
 }
 
 /** The short name of a source, as shown beside a result and in the list of sources. */
 fun sourceName(s: String) = when (s) {
-    "PLAY" -> "Google Play"; "FDROID" -> "F-Droid"; "STEAM" -> "Steam"; "APTOIDE" -> "Aptoide"; "GITHUB" -> "GitHub"; "GITLAB" -> "GitLab"; "CODEBERG" -> "Codeberg"; "LOCAL" -> t("Cihaz", "Device")
+    "PLAY" -> "Google Play"; "FDROID" -> "F-Droid"; "STEAM" -> "Steam"; "APTOIDE" -> "Aptoide"; "GITHUB" -> "GitHub"; "GITLAB" -> "GitLab"; "CODEBERG" -> "Codeberg"; "LOCAL" -> t("Cihaz", "Device"); "WEB" -> t("Web", "Web")
     else -> s.lowercase().replaceFirstChar { it.uppercase() }
 }
 

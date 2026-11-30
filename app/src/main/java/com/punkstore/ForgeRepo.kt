@@ -29,7 +29,7 @@ enum class Forge(val host: String, val label: String, val prefix: String, val so
     CODEBERG("codeberg.org", "Codeberg", "cb:", "CODEBERG"),
 }
 
-fun isForgePkg(pkg: String) = pkg.startsWith("gh:") || pkg.startsWith("gl:") || pkg.startsWith("cb:")
+fun isForgePkg(pkg: String) = pkg.startsWith("gh:") || pkg.startsWith("gl:") || pkg.startsWith("cb:") || pkg.startsWith("web:")
 
 /** "https://gitlab.com/group/sub/project/-/releases" -> (GitLab, "group/sub/project"); null when the address is not a project of one of the three hosts. */
 fun forgeOf(web: String): Pair<Forge, String>? {

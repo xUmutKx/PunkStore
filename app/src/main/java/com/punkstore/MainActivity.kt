@@ -160,6 +160,15 @@ fun Root(s: Store) {
         }
         }
         if (tab == Tab.SEARCH && s.design.steam && app == null && !achScreen && !steamAcc && !about && !login) saver.SaveableStateProvider("steamSearch") { SteamSearch(s, { openPkg = it }, { tab = prevTab }) }
+        val webCtx = androidx.compose.ui.platform.LocalContext.current
+        // an APK downloaded from a store's page in the browser: into the queue as an app of its own (its real package is read from the file)
+        LaunchedEffect(Unit) {
+            Browser.onApk = { u, name, size ->
+                val label = name.removeSuffix(".apk").removeSuffix(".APK").replace('_', ' ')
+                s.getOrUpdate(AppItem("web:" + Integer.toHexString(u.hashCode()), label, summary = android.net.Uri.parse(u).host.orEmpty(), apkUrl = u, apkSize = if (size > 0) size else 0, source = "WEB", web = u), webCtx)
+                s.report(t("$label indiriliyor", "Downloading $label"))
+            }
+        }
         Browser.url?.let { u -> Box(Modifier.fillMaxSize().zIndex(8f)) { WebScreen(u) { Browser.url = null } } }
         s.achToast?.let { a ->
             Row(Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(Steam.corner.dp)).background(Steam.row).border(1.dp, Steam.btn, androidx.compose.foundation.shape.RoundedCornerShape(Steam.corner.dp)).clickable { s.dismissToast(); achScreen = true }.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

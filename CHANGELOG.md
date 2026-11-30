@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80
+- An APK downloaded from a store's page in the in-app browser (Uptodown, APKPure, APKMirror, APKCombo, TapTap ... once their check for people is passed) goes into Punk Store's own download queue: fetched, checked and installed like the others, its real package read from the file. Other files open in the phone's own app.
+- TapTap is among the stores on an app's page.
+
 ## 0.79
 - Aptoide is a new source: its apps show up in the searches (after the others, those no other source has) and are fetched and installed directly.
 - An app's page lists all its sources (Google Play, F-Droid and its repositories, Aptoide, GitHub ...), each with its version and size: a tap fetches that source's file. Uptodown, APKPure, APKMirror and APKCombo open in the browser (their downloads are behind a check made for people).

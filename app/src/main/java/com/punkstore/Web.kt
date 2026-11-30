@@ -23,6 +23,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 object Browser {
     var url by mutableStateOf<String?>(null)
     fun open(u: String) { if (u.isNotBlank()) url = u }
+    /** An APK a page started to download (Uptodown, APKPure, APKMirror ... after their check): handed to the download queue and installed. */
+    var onApk: ((url: String, name: String, size: Long) -> Unit)? = null
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -50,6 +52,12 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                     listOf("https://store.steampowered.com", "https://steamcommunity.com").forEach { h ->
                         setCookie(h, "birthtime=631152001; path=/"); setCookie(h, "lastagecheckage=1-January-1990; path=/"); setCookie(h, "wants_mature_content=1; path=/"); setCookie(h, "mature_content=1; path=/")
                     }
+                }
+                // a page's download of an APK (once its check is passed) goes to the store's own queue: fetched, checked and installed there
+                setDownloadListener { u, _, cd, mime, len ->
+                    val name = android.webkit.URLUtil.guessFileName(u, cd, mime)
+                    if (mime == "application/vnd.android.package-archive" || name.endsWith(".apk", true)) Browser.onApk?.invoke(u, name, len)
+                    else runCatching { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
                 webViewClient = object : WebViewClient() { override fun shouldOverrideUrlLoading(v: WebView, r: android.webkit.WebResourceRequest) = !r.url.scheme.orEmpty().startsWith("http") }
                 webChromeClient = object : WebChromeClient() {
