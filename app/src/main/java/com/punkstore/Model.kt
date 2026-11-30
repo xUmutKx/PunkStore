@@ -44,6 +44,11 @@ data class AppItem(
 val AppItem.cover: String? get() = banner.ifBlank { screenshots.firstOrNull().orEmpty() }.ifBlank { null }
 val AppItem.hasDownloadableApk: Boolean get() = source == "PLAY" || apkUrl.isNotBlank()
 
+internal fun preferredUpdateSource(candidates: List<AppItem>, installedSource: String?): AppItem? =
+    candidates.firstOrNull { it.source == installedSource }
+        ?: candidates.firstOrNull { isForgeReleaseSource(it.source) }
+        ?: candidates.firstOrNull()
+
 internal fun hasCatalogUpdate(
     installedVersionCode: Long,
     installedVersionName: String,

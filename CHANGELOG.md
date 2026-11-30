@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.85
+- Include GitHub/GitLab release updates in manual update checks and update screens.
+- Prefer the release source used for the installed app and install its APK directly.
+
 ## 0.84
 - Remove Morphe Helper as a standalone catalog app. GitHub, GitLab, Codeberg, and configured Obtainium release sources are included in app detail/source matching and update checks, including background updates.
 - Keep GitHub/GitLab release checks separate from F-Droid/Play version checks; configured release sources continue to have their own background update path.

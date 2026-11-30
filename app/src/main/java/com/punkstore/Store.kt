@@ -144,7 +144,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun changeInterval(h: Int) { intervalH = h; prefs.edit().putInt("intervalH", h).apply(); AutoUpdate.apply(getApplication()) }
     fun changeDispenser(u: String) { dispenser = u.trim(); prefs.edit().putString("dispenser", dispenser).apply(); PlayRepo.customDispenser = dispenser; PlayRepo.reset(getApplication()) }
     fun testRoot() { viewModelScope.launch { rootOk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Installer.hasRoot() } } }
-    fun toggleIgnore(a: AppItem) { if (a.pkg in ignored) ignored.remove(a.pkg) else ignored.add(a.pkg); prefs.edit().putString("ignored", ignored.joinToString(",")).apply() }
+    fun toggleIgnore(a: AppItem) {
+        val keys = setOf(a.pkg, ghReal(a.pkg))
+        if (keys.any { it in ignored }) ignored.removeAll(keys) else ignored.addAll(keys)
+        prefs.edit().putString("ignored", ignored.joinToString(",")).apply()
+    }
     fun clearCache() { getApplication<Application>().cacheDir.resolve("apk").deleteRecursively() }
     fun uninstall(ctx: Context, pkg: String) {
         viewModelScope.launch {
@@ -216,7 +220,18 @@ class Store(app: Application) : AndroidViewModel(app) {
     val tasteTop: List<String> get() = taste.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(5).map { it.key }
 
     // Güncelleme denetimi
-    val updateCount: Int get() = (apps + ghMap.values).groupBy { it.pkg }.values.count { sources -> sources.any { isInstalled(it) && hasUpdate(it) } }
+    private fun installedSource(pkg: String): String? =
+        prefs.getString("installed_source_$pkg", null)
+            ?: prefs.getString("wm_$pkg", null)?.split('\u0001')?.getOrNull(4)
+
+    val updateItems: List<AppItem> get() {
+        val candidates = (apps + ghMap.values).distinctBy { "${it.source}:${it.pkg}" }
+            .filter { isInstalled(it) && hasUpdate(it) }
+        return candidates.groupBy { ghReal(it.pkg) }.mapNotNull { (pkg, sources) ->
+            preferredUpdateSource(sources, installedSource(pkg))
+        }
+    }
+    val updateCount: Int get() = updateItems.size
     var selfUpdate by mutableStateOf<AppItem?>(null); private set
     var checking by mutableStateOf(false); private set
     var lastCheck by mutableStateOf(prefs.getLong("lastCheck", 0L)); private set
@@ -227,6 +242,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun checkUpdates(force: Boolean = false) {
         if (checking) return
         if (!force && System.currentTimeMillis() - lastCheck < intervalH * 3600_000L) return
+        if (force) reloadGithub()
         checking = true
         viewModelScope.launch {
             try {
@@ -296,7 +312,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         ghMineLoading = true; updateGithubLoading()
         viewModelScope.launch {
             runCatching { GitHubRepo.mine().forEach(::putGithubItem) }
-            if (ghSrcLoaded) runCatching { GitHubRepo.curatedItems(ghExtra).forEach(::putGithubItem) }
+            runCatching { GitHubRepo.curatedItems(ghExtra).forEach(::putGithubItem); ghSrcLoaded = true }
             ghMineLoaded = true; ghMineLoading = false; updateGithubLoading()
         }
     }
@@ -783,7 +799,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun setGhReal(pkg: String, real: String) { prefs.edit().putString("ghreal_$pkg", real).apply() }
     fun isInstalled(a: AppItem) = installed.containsKey(a.pkg) || installed.containsKey(ghReal(a.pkg))
     fun hasUpdate(a: AppItem): Boolean {
-        if (a.pkg in ignored) return false
+        if (a.pkg in ignored || ghReal(a.pkg) in ignored) return false
         val code = installed[a.pkg]
         val installedName = installedVersionNames[a.pkg] ?: runCatching {
             getApplication<Application>().packageManager.getPackageInfo(a.pkg, 0).versionName.orEmpty()
@@ -843,6 +859,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Kurulum bitti: kütüphaneye ekle (Steam gibi), geçmiş, istatistik. */
     fun onInstalled(a: AppItem) {
         noteGet(); noteHistory(a)
+        prefs.edit().putString("installed_source_${ghReal(a.pkg)}", a.source).apply()
         if (a.pkg !in libAdded) { libAdded.add(0, a.pkg); prefs.edit().putString("lib", libAdded.joinToString(",")).apply() }
         refreshInstalled()
     }

@@ -67,9 +67,19 @@ object AutoUpdate {
                     ?: prefs(c).getString("ghreal_${a.pkg}", null)
                     ?: a.pkg.takeUnless(::isForgePkg)
                     ?: return@forEach
-                if (a.pkg in ignored || real in ignored || todo.any { it.pkg == a.pkg || it.pkg == real }) return@forEach
+                if (a.pkg in ignored || real in ignored) return@forEach
+                val existing = todo.any { it.pkg == a.pkg || it.pkg == real }
+                val installedSource = prefs(c).getString("installed_source_$real", null)
+                    ?: prefs(c).getString("wm_$real", null)?.split('\u0001')?.getOrNull(4)
+                val preferGithub = isForgeReleaseSource(installedSource.orEmpty())
                 val cur = installedPackages[real]?.versionName ?: return@forEach
-                if (Updater.isNewer(a.versionName, cur)) { if (real == pkgName) selfLast = a else todo.add(a) }
+                if (Updater.isNewer(a.versionName, cur)) {
+                    if (real == pkgName) selfLast = a
+                    else if (!existing || preferGithub) {
+                        if (preferGithub) todo.removeAll { it.pkg == a.pkg || it.pkg == real }
+                        todo.add(a)
+                    }
+                }
             }
         }
         selfLast?.let { todo.add(it) }
@@ -105,6 +115,10 @@ object AutoUpdate {
                 s.commit(pend.intentSender)
             }
         }
+        val real = if (isForgePkg(a.pkg)) {
+            GitHubRepo.knownReal(a.pkg.removePrefix("gh:")) ?: prefs(c).getString("ghreal_${a.pkg}", null) ?: a.pkg
+        } else a.pkg
+        prefs(c).edit().putString("installed_source_$real", a.source).apply()
         if (Cfg.deleteApk(c)) dir.deleteRecursively()
     }
 }

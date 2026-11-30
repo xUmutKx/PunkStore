@@ -32,6 +32,15 @@ class SourceDiscoveryTest {
     }
 
     @Test
+    fun updatesPreferTheSourceThatInstalledTheApp() {
+        val play = AppItem("org.example.app", "Example", source = "PLAY")
+        val github = AppItem("org.example.app", "Example", source = "GITHUB", apkUrl = "https://example.test/app.apk")
+        assertEquals(github, preferredUpdateSource(listOf(play, github), "GITHUB"))
+        assertEquals(github, preferredUpdateSource(listOf(play, github), null))
+        assertEquals(play, preferredUpdateSource(listOf(play, github), "PLAY"))
+    }
+
+    @Test
     fun equalInstalledAndAvailableVersionNamesDoNotOfferAnUpdate() {
         assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "1.2.3"))
         assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "v1.2.3"))

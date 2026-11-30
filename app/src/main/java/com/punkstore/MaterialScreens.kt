@@ -60,7 +60,7 @@ private fun MatRow(m: MatItem, onNav: (String) -> Unit) {
 /** Material updates: the apps with an update, as the normal Material app rows. */
 @Composable
 fun MaterialUpdates(s: Store, onOpen: (String) -> Unit) {
-    val upd = s.apps.filter { s.isInstalled(it) && s.hasUpdate(it) }
+    val upd = s.updateItems
     LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
         item { Text(t("Güncellemeler", "Updates"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(4.dp)) }
         if (upd.isEmpty()) item { Text(t("Her şey güncel", "Everything is up to date"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }

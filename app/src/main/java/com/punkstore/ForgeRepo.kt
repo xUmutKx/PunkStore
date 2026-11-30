@@ -31,6 +31,8 @@ enum class Forge(val host: String, val label: String, val prefix: String, val so
 
 fun isForgePkg(pkg: String) = pkg.startsWith("gh:") || pkg.startsWith("gl:") || pkg.startsWith("cb:") || pkg.startsWith("web:")
 
+fun isForgeReleaseSource(source: String) = source in setOf("GITHUB", "GITLAB", "CODEBERG", "OBTAINIUM")
+
 /** "https://gitlab.com/group/sub/project/-/releases" -> (GitLab, "group/sub/project"); null when the address is not a project of one of the three hosts. */
 fun forgeOf(web: String): Pair<Forge, String>? {
     val m = Regex("""^https?://(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)/([^?#]+)""", RegexOption.IGNORE_CASE).find(web.trim()) ?: return null

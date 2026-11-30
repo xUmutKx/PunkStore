@@ -326,7 +326,7 @@ fun SteamStore(s: Store, onOpen: (String) -> Unit, onCategory: (String) -> Unit,
 fun SteamUpdates(s: Store, onOpen: (String) -> Unit, onNav: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     var instFilter by remember { mutableIntStateOf(0) }   // 0 hepsi, 1 oyunlar, 2 oynanan/kullanılan
-    val upd = s.apps.filter { s.isInstalled(it) && s.hasUpdate(it) }
+    val upd = s.updateItems
     val ign = s.apps.filter { s.isInstalled(it) && it.pkg in s.ignored && (s.installed[it.pkg] ?: 0) < it.versionCode }
     val df = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -340,11 +340,11 @@ fun SteamUpdates(s: Store, onOpen: (String) -> Unit, onNav: (String) -> Unit = {
         item {
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (s.checking) t("Denetleniyor…", "Checking…") else t("Son denetim: ", "Last check: ") + if (s.lastCheck > 0) df.format(Date(s.lastCheck)) else "-", color = Steam.text, fontSize = 13.sp)
+                    Text(if (s.checking || s.ghLoading) t("Denetleniyor…", "Checking…") else t("Son denetim: ", "Last check: ") + if (s.lastCheck > 0) df.format(Date(s.lastCheck)) else "-", color = Steam.text, fontSize = 13.sp)
                 }
-                Text(t("DENETLE", "CHECK NOW"), Modifier.clip(RoundedCornerShape(Steam.corner.dp)).background(Steam.btn).clickable(enabled = !s.checking) { s.checkUpdates(true) }.padding(horizontal = 16.dp, vertical = 10.dp), color = W, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(t("DENETLE", "CHECK NOW"), Modifier.clip(RoundedCornerShape(Steam.corner.dp)).background(Steam.btn).clickable(enabled = !s.checking && !s.ghLoading) { s.checkUpdates(true) }.padding(horizontal = 16.dp, vertical = 10.dp), color = W, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
-            if (s.checking) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Steam.btn)
+            if (s.checking || s.ghLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Steam.btn)
         }
         s.selfUpdate?.let { su ->
             item {
