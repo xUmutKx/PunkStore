@@ -44,6 +44,18 @@ data class AppItem(
 val AppItem.cover: String? get() = banner.ifBlank { screenshots.firstOrNull().orEmpty() }.ifBlank { null }
 val AppItem.hasDownloadableApk: Boolean get() = source == "PLAY" || apkUrl.isNotBlank()
 
+internal fun hasCatalogUpdate(
+    installedVersionCode: Long,
+    installedVersionName: String,
+    availableVersionCode: Long,
+    availableVersionName: String,
+): Boolean {
+    val availableName = availableVersionName.trim().removePrefix("v").removePrefix("V")
+    val installedName = installedVersionName.trim().removePrefix("v").removePrefix("V")
+    if (availableName.isNotBlank() && availableName == installedName) return false
+    return availableVersionCode > installedVersionCode
+}
+
 // ---- F-Droid index-v2 (yalnızca ihtiyaç duyulan alanlar) ----
 @Serializable
 data class IndexV2(val packages: Map<String, IndexPkg> = emptyMap())

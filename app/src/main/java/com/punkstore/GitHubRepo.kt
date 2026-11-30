@@ -20,9 +20,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.Request
@@ -46,6 +49,8 @@ object GitHubRepo {
     /** Last good copy of every repo, so GitHub's 60 anonymous requests an hour cannot make apps disappear. Set by the Store. */
     var cache: android.content.SharedPreferences? = null
     private val json = Json { ignoreUnknownKeys = true }
+    private val itemSemaphore = Semaphore(3)
+    private val curatedSemaphore = Semaphore(3)
     private fun cached(full: String): AppItem? = runCatching { cache?.getString("gh_$full", null)?.let { json.decodeFromString(AppItem.serializer(), it) } }.getOrNull()
     private fun remember(full: String, a: AppItem) { runCatching { cache?.edit()?.putString("gh_$full", json.encodeToString(AppItem.serializer(), a))?.apply() } }
     /** Every saved copy, no network: shown at once while the fresh lookup runs. */
@@ -98,7 +103,7 @@ object GitHubRepo {
 
     internal fun packageIdIn(text: String): String? {
         val packageId = """[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"""
-        val marker = Regex("""(?i)(?:package(?:\s+name|\s+id)?|applicationId|app\s+id)\s*(?:[:=]\s*|\s+|\(\s*)["'`]?($packageId)""")
+        val marker = Regex("""(?i)(?:package(?:\s+name|\s+id)?|applicationId|app\s+id|namespace)\s*(?:[:=]\s*|\s+|\(\s*)["'`]?($packageId)""")
         return marker.find(text)?.groupValues?.get(1)
     }
 
@@ -113,26 +118,32 @@ object GitHubRepo {
         return null
     }
 
-    suspend fun item(full: String, group: String, repoJson: JsonElement? = null): AppItem? = withContext(Dispatchers.IO) {
-        runCatching {
-            // one request per repo (the repo info comes from the list when we have it); no answer (limit, offline) = the last good copy
-            val rel = get("https://api.github.com/repos/$full/releases/latest")?.jsonObject ?: return@runCatching cached(full)
-            val apk = pickApk(rel["assets"]?.jsonArray ?: JsonArray(emptyList())) ?: return@runCatching null
-            val repo = repoJson ?: get("https://api.github.com/repos/$full")
-            val name = displayName(full, repo.s("name").ifBlank { full.substringAfter('/') })
-            val packageId = discoverPackageId(full, repo.s("default_branch"), rel.s("body"), repo.s("description"))
-            AppItem(
-                pkg = packageId ?: "gh:$full", name = name, summary = repo.s("description"),
-                description = repo.s("description") + "\n\n" + rel.s("body").take(1500),
-                icon = "https://github.com/${full.substringBefore('/')}.png?size=128", categories = listOf(group), tags = listOf("GitHub", group),
-                updated = runCatching { java.time.Instant.parse(rel.s("published_at")).toEpochMilli() }.getOrDefault(0L),
-                license = (repo as? JsonObject)?.get("license")?.let { if (it is JsonObject) it.s("spdx_id") else "" }.orEmpty(),
-                apkUrl = apk.s("browser_download_url"), apkSize = apk["size"]?.jsonPrimitive?.longOrNull ?: 0L,
-                versionName = rel.s("tag_name"), web = "https://github.com/$full", source = "GITHUB", developer = full.substringBefore('/'),
-                installs = (apk["download_count"]?.jsonPrimitive?.longOrNull ?: 0L).let { if (it > 0) "$it downloads" else "" },
-                extra = mapOf("repo" to full),
-            ).also { remember(full, it) }
-        }.getOrElse { cached(full) }
+    suspend fun item(full: String, group: String, repoJson: JsonElement? = null): AppItem? = itemSemaphore.withPermit {
+        withContext(Dispatchers.IO) {
+            try {
+                // one request per repo (the repo info comes from the list when we have it); no answer (limit, offline) = the last good copy
+                val rel = get("https://api.github.com/repos/$full/releases/latest")?.jsonObject ?: return@withContext cached(full)
+                val apk = pickApk(rel["assets"]?.jsonArray ?: JsonArray(emptyList())) ?: return@withContext cached(full)
+                val repo = repoJson ?: get("https://api.github.com/repos/$full")
+                val name = displayName(full, repo.s("name").ifBlank { full.substringAfter('/') })
+                val packageId = discoverPackageId(full, repo.s("default_branch"), rel.s("body"), repo.s("description"))
+                AppItem(
+                    pkg = packageId ?: "gh:$full", name = name, summary = repo.s("description"),
+                    description = repo.s("description") + "\n\n" + rel.s("body").take(1500),
+                    icon = "https://github.com/${full.substringBefore('/')}.png?size=128", categories = listOf(group), tags = listOf("GitHub", group),
+                    updated = runCatching { java.time.Instant.parse(rel.s("published_at")).toEpochMilli() }.getOrDefault(0L),
+                    license = (repo as? JsonObject)?.get("license")?.let { if (it is JsonObject) it.s("spdx_id") else "" }.orEmpty(),
+                    apkUrl = apk.s("browser_download_url"), apkSize = apk["size"]?.jsonPrimitive?.longOrNull ?: 0L,
+                    versionName = rel.s("tag_name"), web = "https://github.com/$full", source = "GITHUB", developer = full.substringBefore('/'),
+                    installs = (apk["download_count"]?.jsonPrimitive?.longOrNull ?: 0L).let { if (it > 0) "$it downloads" else "" },
+                    extra = mapOf("repo" to full),
+                ).also { remember(full, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                cached(full)
+            }
+        }
     }
 
     /** Every app repo of [OWNER] (not forks, not archived) that has an APK in its latest release; falls back to the saved copies when GitHub does not answer. */
@@ -147,7 +158,9 @@ object GitHubRepo {
     }
 
     suspend fun curatedItems(extra: List<String>): List<AppItem> = coroutineScope {
-        (curated + extra.map { it to "Added by you" }).map { (full, g) -> async { itemAny(full, g) } }.awaitAll().filterNotNull()
+        (curated + extra.map { it to "Added by you" }).map { (full, g) ->
+            async { curatedSemaphore.withPermit { itemAny(full, g) } }
+        }.awaitAll().filterNotNull()
     }
 }
 

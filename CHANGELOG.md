@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.83
+- Do not offer F-Droid or Play updates when the available and installed version names match, even if the stores report different version codes. The background updater uses the same check.
+- Limit concurrent GitHub release lookups to avoid request bursts and preserve cached entries when a repository has no downloadable APK.
+- Source lookup failures are reported without crashing the app.
+
 ## 0.82
 - AMOLED black is off by default and can be enabled in settings; Steam pricing follows the device's country and currency.
 - Steam-owned games are labeled in the library. Returning to the app refreshes installed apps without blocking the UI and refreshes store data periodically.

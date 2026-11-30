@@ -10,6 +10,7 @@ class SourceDiscoveryTest {
     fun extractsExplicitPackageIdsFromReleaseNotes() {
         assertEquals("org.example.reader", GitHubRepo.packageIdIn("Package name: org.example.reader"))
         assertEquals("org.example.reader", GitHubRepo.packageIdIn("applicationId=org.example.reader"))
+        assertEquals("org.example.reader", GitHubRepo.packageIdIn("""namespace = "org.example.reader""""))
         assertEquals("org.example.reader", GitHubRepo.packageIdIn("""applicationId "org.example.reader""""))
         assertEquals("org.example.reader", GitHubRepo.packageIdIn("""<manifest package="org.example.reader">"""))
         assertNull(GitHubRepo.packageIdIn("Release includes org.example.reader and version 1.2"))
@@ -28,6 +29,13 @@ class SourceDiscoveryTest {
         assertEquals(true, AppItem("org.example.app", "Example", source = "PLAY").hasDownloadableApk)
         assertEquals(true, AppItem("org.example.app", "Example", source = "GITHUB", apkUrl = "https://example.test/app.apk").hasDownloadableApk)
         assertEquals(false, AppItem("org.example.app", "Example", source = "GITHUB").hasDownloadableApk)
+    }
+
+    @Test
+    fun equalInstalledAndAvailableVersionNamesDoNotOfferAnUpdate() {
+        assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "1.2.3"))
+        assertEquals(false, hasCatalogUpdate(100, "1.2.3", 101, "v1.2.3"))
+        assertEquals(true, hasCatalogUpdate(100, "1.2.3", 101, "1.2.4"))
     }
 
     @Test

@@ -71,9 +71,16 @@ fun SourcesRow(s: Store, a: AppItem) {
     var busy by remember(a.pkg) { mutableStateOf(true) }
     var expanded by remember(a.pkg) { mutableStateOf(false) }
     LaunchedEffect(a.pkg) {
-        list = (listOf(a) + s.sourcesOf(a.pkg))
-            .distinctBy { "${it.source}:${it.apkUrl.ifBlank { it.pkg }}" }
-        busy = false
+        try {
+            list = (listOf(a) + s.sourcesOf(a.pkg))
+                .distinctBy { "${it.source}:${it.apkUrl.ifBlank { it.pkg }}" }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            s.report("${a.name}: ${e.message ?: t("Kaynaklar yüklenemedi", "Could not load sources")}")
+        } finally {
+            busy = false
+        }
     }
     val available = list.filter { it.hasDownloadableApk }
     val preferred = available.firstOrNull() ?: a

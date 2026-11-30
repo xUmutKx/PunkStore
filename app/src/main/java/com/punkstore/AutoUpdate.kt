@@ -35,14 +35,25 @@ object AutoUpdate {
     suspend fun run(c: Context) {
         val pm = c.packageManager
         var selfLast: AppItem? = null
-        val installed = pm.getInstalledPackages(0).associate { it.packageName to it.longVersionCode }
+        val installedPackages = pm.getInstalledPackages(0).associateBy { it.packageName }
+        val installed = installedPackages.mapValues { it.value.longVersionCode }
         val ignored = (prefs(c).getString("ignored", "") ?: "").split(',').toSet()
         val fd = FdroidRepo.cached(c).orEmpty()
-        val todo = fd.filter { a -> a.pkg !in ignored && (installed[a.pkg] ?: Long.MAX_VALUE) < a.versionCode }.toMutableList()
+        val todo = fd.filter { a ->
+            val current = installedPackages[a.pkg]
+            a.pkg !in ignored && current != null &&
+                hasCatalogUpdate(current.longVersionCode, current.versionName.orEmpty(), a.versionCode, a.versionName)
+        }.toMutableList()
         // Play'den kurulanlar (F-Droid'de olmayan, sistem dışı)
         runCatching {
             val rest = installed.keys.filter { k -> fd.none { it.pkg == k } && k !in ignored && !k.startsWith("com.android.") && !k.startsWith("android") && pm.getLaunchIntentForPackage(k) != null }
-            rest.chunked(40).forEach { chunk -> PlayRepo.details(c, chunk).filter { (installed[it.pkg] ?: Long.MAX_VALUE) < it.versionCode && it.price.isBlank() }.let { todo.addAll(it) } }
+            rest.chunked(40).forEach { chunk ->
+                PlayRepo.details(c, chunk).filter { app ->
+                    val current = installedPackages[app.pkg]
+                    current != null && app.price.isBlank() &&
+                        hasCatalogUpdate(current.longVersionCode, current.versionName.orEmpty(), app.versionCode, app.versionName)
+                }.let { todo.addAll(it) }
+            }
         }
         // my apps on GitHub (Pulse and the others) that are installed and have a newer release; Punk Store itself goes last
         runCatching {
