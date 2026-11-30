@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.79
+- Aptoide is a new source: its apps show up in the searches (after the others, those no other source has) and are fetched and installed directly.
+- An app's page lists all its sources (Google Play, F-Droid and its repositories, Aptoide, GitHub ...), each with its version and size: a tap fetches that source's file. Uptodown, APKPure, APKMirror and APKCombo open in the browser (their downloads are behind a check made for people).
+- Every search result shows its source under it (a dot in the source's colour and its name).
+- An empty search shows the popular apps (under the recent searches), as Steam does.
+- The filters look like Steam's: a tall panel that scrolls, made of "Narrow by" blocks that open and close (sort, price, preferences, source with the count of each, rating), with Reset Filters and Show Results. New: hide the apps already on the phone; narrow by source (Google Play, F-Droid, Aptoide, GitHub, Steam).
+
 ## 0.78
 - Updates in the background download the small files too (Play's compressed copies, the phone's own processor only): they still fetched the plain files of every processor.
 

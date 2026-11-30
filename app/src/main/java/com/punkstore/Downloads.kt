@@ -261,6 +261,8 @@ class DownloadQueue(private val s: Store) {
         // an entry from an awesome list only names a GitHub repo: its latest release is looked up now (one request), not for every entry up front
         var item = a
         if (item.apkUrl.isBlank() && item.pkg.startsWith("gh:")) item = GitHubRepo.item(item.pkg.removePrefix("gh:"), item.categories.firstOrNull().orEmpty()) ?: item
+        // an Aptoide app remembered without its file (after a restart): its current file is asked for
+        if (item.source == "APTOIDE" && item.apkUrl.isBlank()) item = AptoideRepo.byPackage(item.pkg) ?: item
         check(item.apkUrl.isNotBlank()) { t("Bu depoda APK içeren bir sürüm yok", "This repository has no release with an APK") }
         listOf(DlFile(item.apkUrl, "base", item.apkSize, item.apkSha256))
     }

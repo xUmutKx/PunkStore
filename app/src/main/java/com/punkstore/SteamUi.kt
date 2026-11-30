@@ -475,6 +475,8 @@ fun SteamDetail(s: Store, a: AppItem, onBack: () -> Unit, onOpen: (String) -> Un
                         ActionButton(s, a, Modifier.heightIn(min = 52.dp))
                     }
                 }
+                // every store that has this app, picked with one tap
+                SourcesRow(s, a)
             }
             // ---- İSTEK LİSTESİ + eylemler: hepsi tek satırda, ikon üstte kısa etiket altta
             class Act(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val go: () -> Unit)

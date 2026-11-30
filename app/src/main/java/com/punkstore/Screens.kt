@@ -198,22 +198,29 @@ class SearchState(val res: List<AppItem>, val busy: Boolean)
 fun rememberSearch(s: Store, q: String, browse: Boolean): SearchState {
     var playRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var steamRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
+    var aptRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(q) {
         val k = q.trim()
-        if (k.length < 2) { playRes = emptyList(); steamRes = emptyList(); busy = false; return@LaunchedEffect }
+        if (k.length < 2) { playRes = emptyList(); steamRes = emptyList(); aptRes = emptyList(); busy = false; return@LaunchedEffect }
         kotlinx.coroutines.delay(180)   // yazmayı bitirmesini bekle; F-Droid sonuçları zaten anında yerelden gelir
         busy = true
         kotlinx.coroutines.coroutineScope {
             val sc = this
             sc.launch { playRes = s.searchPlay(k) }
             sc.launch { steamRes = s.searchSteamStore(k) }
+            sc.launch { aptRes = s.searchAptoide(k) }
         }
         busy = false; s.noteSearch(k)
     }
-    val res = remember(q, s.apps, playRes, steamRes, s.filters, browse) {
+    val res = remember(q, s.apps, playRes, steamRes, aptRes, s.filters, browse) {
         if (q.isBlank()) (if (browse || s.filters.active) s.filt(s.apps).take(150) else emptyList())
-        else s.filt(Rank.merge(q.trim(), s.search(q).take(200), playRes)) + steamRes
+        else {
+            // Aptoide's apps come after the others, only those no other source has (the app page lists every source of an app)
+            val main = s.filt(Rank.merge(q.trim(), s.search(q).take(200), playRes))
+            val seen = main.mapTo(HashSet()) { it.pkg }
+            (main + s.filt(aptRes).filter { seen.add(it.pkg) } + steamRes.filter { seen.add(it.pkg) })
+        }
     }
     return SearchState(res, busy)
 }
@@ -404,6 +411,7 @@ fun DetailScreen(s: Store, a: AppItem, onBack: () -> Unit) {
                 ActionButton(s, a)
                 DownloadLine(s, a.pkg)
             }
+            SourcesRow(s, a)
             val ctx = androidx.compose.ui.platform.LocalContext.current
             Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!s.isInstalled(a)) OutlinedButton({ s.toggleLibrary(a) }, Modifier) { Text(if (a.pkg in s.libAdded) t("✓ Kütüphanede", "✓ In library") else t("Kütüphaneye ekle", "Add to library")) }

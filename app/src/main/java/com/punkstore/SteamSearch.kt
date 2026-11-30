@@ -66,7 +66,7 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
             if (st.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp), color = Steam.blue)
             LazyColumn { items(st.res, key = { it.pkg }) { AppRow(s, it, onOpen) } }
         }
-        if (filterOpen) FilterSheet(s) { filterOpen = false }
+        if (filterOpen) SteamFilterPanel(s, st.res) { filterOpen = false }
         return
     }
 
@@ -91,6 +91,20 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
                         Text(t("Arama geçmişini temizle", "Clear search history"), color = Steam.blue, fontSize = 14.sp,
                             modifier = Modifier.fillMaxWidth().clickable { s.clearSearches() }.padding(14.dp, 14.dp))
                     }
+                    // nothing typed yet: the popular apps, as Steam shows its top sellers
+                    val popular = (s.playTop + s.apps.sortedByDescending { it.updated }).distinctBy { it.pkg }.take(12)
+                    if (popular.isNotEmpty()) item { Text(t("Popüler", "Popular"), Modifier.padding(14.dp, 10.dp, 14.dp, 2.dp), color = Steam.dim, fontSize = 12.sp) }
+                    items(popular, key = { "p:" + it.pkg }) { a ->
+                        Row(Modifier.fillMaxWidth().clickable { onOpen(a.pkg) }.padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Capsule(a, Modifier.width(92.dp).height(43.dp), 30, 3)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(a.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                SourceTag(a.source)
+                            }
+                            Text(a.price.ifBlank { t("Ücretsiz", "Free") }, color = if (a.discount > 0) Steam.greenB else Color.White, fontSize = 13.sp)
+                        }
+                    }
                 } else {
                     items(st.res.take(8), key = { it.pkg }) { a ->
                         Row(Modifier.fillMaxWidth().clickable { s.noteSearch(q); onOpen(a.pkg) }.padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -98,7 +112,7 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(a.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(when (a.source) { "STEAM" -> "Steam"; "PLAY" -> "Google Play"; else -> "F-Droid" }, color = Steam.dim, fontSize = 12.sp)
+                                SourceTag(a.source)
                             }
                             Text(a.price.ifBlank { t("Ücretsiz", "Free") }, color = if (a.discount > 0) Steam.greenB else Color.White, fontSize = 13.sp)
                         }

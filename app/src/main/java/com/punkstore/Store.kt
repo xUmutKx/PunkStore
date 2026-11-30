@@ -23,9 +23,13 @@ enum class SortBy(val tr: String, val en: String) { RELEVANCE("Önerilen", "Rele
 data class Filters(
     val noAds: Boolean = false, val noTracking: Boolean = false, val freeOnly: Boolean = false, val foss: Boolean = false,
     val minRating: Float = 0f, val source: Int = 0, /* 0 hepsi, 1 F-Droid, 2 Play */ val sort: SortBy = SortBy.RELEVANCE,
+    /** The sources to show (empty: all): "FDROID", "PLAY", "APTOIDE", "STEAM", "GITHUB" (GitHub, GitLab and Codeberg). */
+    val sources: Set<String> = emptySet(),
+    /** Hide the apps already on the phone. */
+    val hideInstalled: Boolean = false,
 ) {
-    val active get() = noAds || noTracking || freeOnly || foss || minRating > 0 || source != 0
-    val count get() = listOf(noAds, noTracking, freeOnly, foss, minRating > 0, source != 0).count { it }
+    val active get() = noAds || noTracking || freeOnly || foss || minRating > 0 || source != 0 || sources.isNotEmpty() || hideInstalled
+    val count get() = listOf(noAds, noTracking, freeOnly, foss, minRating > 0, source != 0, sources.isNotEmpty(), hideInstalled).count { it }
 }
 
 enum class Design(val steam: Boolean) { STEAM(true), STEAM2013(true), STEAM2006(true), MATERIAL(false) }
@@ -133,17 +137,20 @@ class Store(app: Application) : AndroidViewModel(app) {
     // Filtreler (kalıcı)
     var filters by mutableStateOf(Filters(
         prefs.getBoolean("f_ads", false), prefs.getBoolean("f_trk", false), prefs.getBoolean("f_free", false), prefs.getBoolean("f_foss", false),
-        prefs.getFloat("f_rate", 0f), prefs.getInt("f_src", 0), runCatching { SortBy.valueOf(prefs.getString("f_sort", "RELEVANCE")!!) }.getOrDefault(SortBy.RELEVANCE)))
+        prefs.getFloat("f_rate", 0f), prefs.getInt("f_src", 0), runCatching { SortBy.valueOf(prefs.getString("f_sort", "RELEVANCE")!!) }.getOrDefault(SortBy.RELEVANCE),
+        (prefs.getString("f_srcs", "") ?: "").split(',').filter { it.isNotBlank() }.toSet(), prefs.getBoolean("f_hideinst", false)))
         private set
     fun applyFilters(f: Filters) {
         filters = f
         prefs.edit().putBoolean("f_ads", f.noAds).putBoolean("f_trk", f.noTracking).putBoolean("f_free", f.freeOnly).putBoolean("f_foss", f.foss)
-            .putFloat("f_rate", f.minRating).putInt("f_src", f.source).putString("f_sort", f.sort.name).apply()
+            .putFloat("f_rate", f.minRating).putInt("f_src", f.source).putString("f_sort", f.sort.name)
+            .putString("f_srcs", f.sources.joinToString(",")).putBoolean("f_hideinst", f.hideInstalled).apply()
     }
     fun List<AppItem>.filtered(f: Filters = filters): List<AppItem> {
         val l = filter { a ->
             (!f.noAds || !a.ads) && (!f.noTracking || !a.tracking) && (!f.freeOnly || a.price.isBlank()) && (!f.foss || (a.source == "FDROID" && !a.nonFree)) &&
-                (f.minRating <= 0 || a.rating >= f.minRating) && (f.source == 0 || (f.source == 1) == (a.source == "FDROID"))
+                (f.minRating <= 0 || a.rating >= f.minRating) && (f.source == 0 || (f.source == 1) == (a.source == "FDROID")) &&
+                (f.sources.isEmpty() || srcKey(a.source) in f.sources) && (!f.hideInstalled || !isInstalled(a))
         }
         return when (f.sort) {
             SortBy.UPDATED -> l.sortedByDescending { it.updated }
@@ -692,7 +699,26 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (isForgePkg(real) || real == getApplication<Application>().packageName || !installed.containsKey(real)) return false
         return runCatching { Updater.isNewer(a.versionName, getApplication<Application>().packageManager.getPackageInfo(real, 0).versionName.orEmpty()) }.getOrDefault(false)
     }
-    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap[pkg]
+    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap[pkg] ?: aptoideMap[pkg]
+
+    /** The group of a source in the filters (GitHub, GitLab and Codeberg are one). */
+    fun srcKey(s: String) = if (s == "GITLAB" || s == "CODEBERG") "GITHUB" else s
+
+    /** Aptoide's apps found by the searches, by package name. */
+    var aptoideMap by mutableStateOf<Map<String, AppItem>>(emptyMap()); private set
+    suspend fun searchAptoide(q: String): List<AppItem> = runCatching { AptoideRepo.search(q) }.getOrDefault(emptyList()).also { l -> if (l.isNotEmpty()) aptoideMap = aptoideMap + l.associateBy { it.pkg } }
+
+    /**
+     * Every source that has the app [pkg], each as its own item (its own file, version and size): the ones already known at once,
+     * then Google Play and Aptoide asked for it. The app page lists them, so the source can be picked.
+     */
+    suspend fun sourcesOf(pkg: String): List<AppItem> = kotlinx.coroutines.coroutineScope {
+        val ctx = getApplication<Application>()
+        val known = listOfNotNull(apps.firstOrNull { it.pkg == pkg }, playMap[pkg], aptoideMap[pkg], ghMap[pkg])
+        val play = if (known.none { it.source == "PLAY" } && !pkg.startsWith("steam:") && !pkg.startsWith("gh:")) async { runCatching { PlayRepo.detail(ctx, pkg) }.getOrNull() } else null
+        val apt = if (known.none { it.source == "APTOIDE" } && !pkg.startsWith("steam:") && !pkg.startsWith("gh:")) async { AptoideRepo.byPackage(pkg)?.also { aptoideMap = aptoideMap + (it.pkg to it) } } else null
+        (known + listOfNotNull(play?.await(), apt?.await())).distinctBy { it.source }
+    }
     /** Bilinen her kaynaktan (katalog, kayıtlı, cihaz) */
     fun anyPkg(pkg: String) = byPkg(pkg) ?: resolve(pkg) ?: localApps.firstOrNull { it.pkg == pkg } ?: steamOwned.firstOrNull { it.pkg == pkg }
 
