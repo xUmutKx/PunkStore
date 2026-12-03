@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.94
+- F-Droid and repository indexes resume where a dropped connection stopped (Range requests, up to 5 tries) instead of failing; going to the background or switching networks no longer breaks the catalog refresh.
+- Network errors while refreshing (offline, dropped connection, repository down) are no longer written to the error log; the saved catalog stays and a short message is shown.
+
 ## 0.93
 - App page sources are one closed row again: chosen source | chosen version | get. A tap on the source lists every source under it (browser-only sites included), a tap on the version lists that source's versions.
 - Sources appear as soon as each one is found instead of after all of them; no "Checking more sources" line.

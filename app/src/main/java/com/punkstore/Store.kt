@@ -722,6 +722,9 @@ class Store(app: Application) : AndroidViewModel(app) {
                 fdroid = FdroidRepo.refresh(getApplication()) { progress = it }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: java.io.IOException) {
+                // offline or the connection dropped: the saved catalog stays, the next return to the app tries again
+                error = t("F-Droid kataloğu yenilenemedi (bağlantı yok/koptu); kayıtlı liste kullanılıyor", "Could not refresh the F-Droid catalog (no or dropped connection); using the saved list")
             } catch (e: Exception) {
                 error = e.message ?: t("Bilinmeyen hata", "Unknown error")
                 CrashLog.record(getApplication(), "F-Droid catalog refresh", e)
