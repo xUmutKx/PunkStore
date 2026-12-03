@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.95
+- In-app browser: shows as plain Chrome to the sites' checks (no WebView mark, third-party cookies on), a loading screen while a page starts, and a clear message with Retry / Open in browser when a site is down instead of a black, frozen screen. An "open in browser" button is always in the top bar.
+- The forced black page colours are gone (they hid some pages); pages are still darkened by the system and ad boxes stay hidden.
+
 ## 0.94
 - F-Droid and repository indexes resume where a dropped connection stopped (Range requests, up to 5 tries) instead of failing; going to the background or switching networks no longer breaks the catalog refresh.
 - Network errors while refreshing (offline, dropped connection, repository down) are no longer written to the error log; the saved catalog stays and a short message is shown.

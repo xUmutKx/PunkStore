@@ -12,8 +12,8 @@ android {
         applicationId = "com.punkstore.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 94
-        versionName = "0.94"
+        versionCode = 95
+        versionName = "0.95"
     }
     val signingStoreFile = rootProject.file("app/release.keystore")
     val signingStorePassword = providers.environmentVariable("ANDROID_STORE_PASSWORD").orNull
