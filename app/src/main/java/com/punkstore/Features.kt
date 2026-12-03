@@ -196,9 +196,11 @@ private fun InstalledList(s: Store, kind: String, onOpen: (String) -> Unit) {
     val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     var sel by remember { mutableStateOf<InstApp?>(null) }
     var msg by remember { mutableStateOf("") }
-    val list = remember(s.installed.size) {
+    // read on a background thread: the package manager can be busy (an install) and the screen must not wait for it
+    val keys = s.installed.keys.toList()
+    val list by androidx.compose.runtime.produceState(emptyList<InstApp>(), s.installed.size) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val pm = ctx.packageManager
-        s.installed.keys.mapNotNull { p ->
+        keys.mapNotNull { p ->
             runCatching {
                 val pi = pm.getPackageInfo(p, PackageManager.GET_PERMISSIONS); val ai = pi.applicationInfo ?: return@runCatching null
                 if (ai.flags and ApplicationInfo.FLAG_SYSTEM != 0 && ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0) return@runCatching null
@@ -206,7 +208,7 @@ private fun InstalledList(s: Store, kind: String, onOpen: (String) -> Unit) {
                 InstApp(p, pm.getApplicationLabel(ai).toString(), files.sumOf { File(it).length() }, pi.firstInstallTime, pi.lastUpdateTime, ai.targetSdkVersion, pi.requestedPermissions?.toList().orEmpty(), ai.sourceDir)
             }.getOrNull()
         }
-    }
+    } }
     val shown = when (kind) {
         "storage" -> list.sortedByDescending { it.size }
         "cleanup" -> list.filter { (s.launches[it.pkg] ?: 0) == 0 && System.currentTimeMillis() - it.last > 90L * 86400000 }.sortedBy { it.last }

@@ -34,8 +34,11 @@ fun isForgePkg(pkg: String) = pkg.startsWith("gh:") || pkg.startsWith("gl:") || 
 fun isForgeReleaseSource(source: String) = source in setOf("GITHUB", "GITLAB", "CODEBERG", "OBTAINIUM")
 
 /** "https://gitlab.com/group/sub/project/-/releases" -> (GitLab, "group/sub/project"); null when the address is not a project of one of the three hosts. */
+private val FORGE_URL = Regex("""^https?://(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)/([^?#]+)""", RegexOption.IGNORE_CASE)
 fun forgeOf(web: String): Pair<Forge, String>? {
-    val m = Regex("""^https?://(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)/([^?#]+)""", RegexOption.IGNORE_CASE).find(web.trim()) ?: return null
+    // compiled once: this runs for thousands of list entries, and compiling it on each call froze the UI thread ("not responding")
+    if (web.isBlank()) return null
+    val m = FORGE_URL.find(web.trim()) ?: return null
     val forge = Forge.values().first { it.host.equals(m.groupValues[1], true) }
     val parts = m.groupValues[2].substringBefore("/-/").trimEnd('/').removeSuffix(".git").split('/').filter { it.isNotBlank() }
     val full = if (forge == Forge.GITLAB) parts.joinToString("/") else parts.take(2).joinToString("/")

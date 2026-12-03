@@ -45,7 +45,7 @@ object Mirrors {
         Site("MODYOLO", "MODYOLO", 0xFFE91E63, true, true) { "https://modyolo.com/?s=" + enc(it) },
         Site("LITEAPKS", "LiteAPKs", 0xFF00ACC1, true, true) { "https://liteapks.com/?s=" + enc(it) },
         Site("UPTODOWN", "Uptodown", 0xFF1F8BEF, false, true) { "https://en.uptodown.com/android/search/" + enc(it).replace("+", "%20") },
-        Site("APKPURE", "APKPure", 0xFF24CD77, false, false) { "https://apkpure.com/search?q=" + enc(it) },
+        Site("APKPURE", "APKPure", 0xFF24CD77, false, true) { "https://apkpure.com/search?q=" + enc(it) },
         Site("PDALIFE", "PDALIFE", 0xFFE53935, true, false) { "https://pdalife.com/search/" + enc(it).replace("+", "%20") + "/" },
         Site("TAPTAP", "TapTap", 0xFF14D9C5, false, false) { "https://www.taptap.io/search/" + enc(it).replace("+", "%20") },
     )
@@ -234,7 +234,7 @@ object Mirrors {
      * The entries of the direct sites for an app already known by [name] and [pkg] (for its page): APKCombo by its package name, the
      * others by name (only results whose name starts with it). Each site gets 12 seconds.
      */
-    suspend fun findFor(name: String, pkg: String?): List<AppItem> = coroutineScope {
+    suspend fun findFor(name: String, pkg: String?, each: (List<AppItem>) -> Unit = {}): List<AppItem> = coroutineScope {
         val base = name.substringBefore(':').substringBefore(" - ").substringBefore(" (").trim()
         if (base.length < 2) return@coroutineScope emptyList()
         fun same(a: AppItem) = a.name.lowercase().let { n -> n == base.lowercase() || n.startsWith(base.lowercase() + " ") || n.startsWith(base.lowercase() + " (") || n.startsWith(base.lowercase() + ":") }
@@ -242,11 +242,13 @@ object Mirrors {
             async {
                 withTimeoutOrNull(12_000L) {
                     when {
+                        // APKPure: its download host answers by package name alone, no page needed
+                        s.id == "APKPURE" -> if (pkg != null) listOf(item("APKPURE", pkg, base, pkg, web = "https://apkpure.com/search?q=$pkg")) else emptyList()
                         s.id == "APKCOMBO" && pkg != null -> search(s.id, pkg).filter { it.pkg == pkg }
                         s.id == "APKMIRROR" && pkg != null -> search(s.id, pkg).filter(::same).take(1)
                         else -> search(s.id, base).filter(::same).take(1)
                     }
-                }.orEmpty()
+                }.orEmpty().also(each)
             }
         }.awaitAll().flatten()
     }
@@ -268,6 +270,18 @@ object Mirrors {
                                 extra = a.extra + ("ver" to id))
                         }.also { if (it.isEmpty()) return@flatMap it }
                     }.distinctBy { it.extra["ver"] }
+                }
+                // the app's own page lists its recent releases ("All versions"): each one is a release page of its own
+                "APKMIRROR" -> {
+                    val app = ref.split('/').take(3).joinToString("/")
+                    val d = page("https://www.apkmirror.com/$app/")
+                    d.select("a[href]").mapNotNull { l ->
+                        val path = l.absUrl("href").substringAfter("apkmirror.com/", "").trimEnd('/')
+                        if (!path.startsWith("$app/") || !path.endsWith("-release") || path.count { it == '/' } != 3) return@mapNotNull null
+                        val v = Regex("""\d+(?:[.\-]\d+)+(?:[.\-](?:alpha|beta|rc)\d*)?""", RegexOption.IGNORE_CASE).findAll(l.text()).lastOrNull()?.value
+                            ?: Regex("""(\d+(?:-\d+)+)-release$""").find(path)?.groupValues?.get(1)?.replace('-', '.') ?: return@mapNotNull null
+                        a.copy(versionName = v, versionCode = 0, apkSize = 0, pkg = a.pkg, extra = a.extra + ("ref" to path))
+                    }.distinctBy { it.extra["ref"] }.take(40)
                 }
                 "APKCOMBO" -> {
                     val d = page("https://apkcombo.com/$ref/download/apk")
@@ -336,6 +350,16 @@ object Mirrors {
         try {
             when (a.source) {
                 // Uptodown puts a browser check in front of every download: its page for that version opens in the store's browser
+                // APKPure's download host turns a package name into the signed file URL with one redirect (APK, else the XAPK bundle)
+                "APKPURE" -> listOf("APK", "XAPK").firstNotNullOfOrNull { kind ->
+                    val u = "https://d.apkpure.com/b/$kind/$ref?version=" + (ver.ifBlank { "latest" })
+                    runCatching {
+                        noRedirect.newCall(req(u).build()).execute().use { r ->
+                            if (r.code == 403 || r.code == 503 || r.code == 429) throw Blocked(u)
+                            r.header("Location")?.takeIf { it.startsWith("https://") && !it.contains("apkpure.com/search") && !it.trimEnd('/').endsWith("apkpure.com") }
+                        }
+                    }.getOrElse { if (it is Blocked) throw it else null }
+                } ?: throw BrowserNeeded("https://apkpure.com/search?q=$ref", t("APKPure dosyayı vermedi; sayfası açılıyor", "APKPure gave no file; opening its page"))
                 "UPTODOWN" -> throw BrowserNeeded("https://${ref.substringBefore('|')}.en.uptodown.com/android/download" + (if (ver.isNotBlank()) "/$ver" else ""),
                     t("Uptodown doğrulama istiyor; sayfası açılıyor", "Uptodown asks for a check; opening its page"))
                 "APKCOMBO" -> {

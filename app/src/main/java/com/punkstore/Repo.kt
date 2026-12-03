@@ -65,26 +65,42 @@ object FdroidRepo {
                 val staged = File(c.filesDir, "${cacheFile(c, rd).name}.tmp")
                 try {
                     tmp.parentFile?.let { check(it.isDirectory || it.mkdirs()) }
-                    val req = Request.Builder().url("${rd.url}/index-v2.json").header("Accept-Encoding", "identity").build()
-                    http.newCall(req).execute().use { r ->
-                        check(r.isSuccessful) { t("${rd.name} indeksi alınamadı: ${r.code}", "Could not fetch the ${rd.name} index: ${r.code}") }
-                        val body = r.body!!
-                        val total = body.contentLength().coerceAtLeast(1)
-                        var read = 0L
-                        var reported = 0f
-                        tmp.outputStream().use { o ->
-                            body.byteStream().use { i ->
-                                val buf = ByteArray(64 * 1024)
-                                while (true) {
-                                    val n = i.read(buf); if (n < 0) break
-                                    o.write(buf, 0, n); read += n
-                                    val progress = (read.toFloat() / total).coerceAtMost(0.9f)
-                                    if (progress - reported >= 0.01f) {
-                                        reported = progress
-                                        reportProgress(progress)
+                    // the index is big (F-Droid's is tens of MB): a dropped connection (the app going to the background, Wi-Fi <-> mobile)
+                    // is picked up where it stopped, with a Range request, up to 5 times
+                    var read = 0L
+                    var total = 1L
+                    var reported = 0f
+                    tmp.delete()
+                    var attempt = 0
+                    while (true) {
+                        try {
+                            val req = Request.Builder().url("${rd.url}/index-v2.json").header("Accept-Encoding", "identity")
+                                .apply { if (read > 0) header("Range", "bytes=$read-") }.build()
+                            http.newCall(req).execute().use { r ->
+                                check(r.isSuccessful) { t("${rd.name} indeksi alınamadı: ${r.code}", "Could not fetch the ${rd.name} index: ${r.code}") }
+                                if (read > 0 && r.code != 206) { read = 0; tmp.delete() }   // the server ignored the range: start over
+                                val body = r.body!!
+                                if (read == 0L) total = body.contentLength().coerceAtLeast(1)
+                                java.io.FileOutputStream(tmp, read > 0).use { o ->
+                                    body.byteStream().use { i ->
+                                        val buf = ByteArray(64 * 1024)
+                                        while (true) {
+                                            val n = i.read(buf); if (n < 0) break
+                                            o.write(buf, 0, n); read += n
+                                            val progress = (read.toFloat() / total).coerceAtMost(0.9f)
+                                            if (progress - reported >= 0.01f) {
+                                                reported = progress
+                                                reportProgress(progress)
+                                            }
+                                        }
                                     }
                                 }
                             }
+                            break
+                        } catch (e: java.io.IOException) {
+                            // no network at all (no name lookup, no route): not worth retrying now
+                            if (e is java.net.UnknownHostException || ++attempt >= 5) throw e
+                            kotlinx.coroutines.delay(1500L * attempt)
                         }
                     }
                     reportProgress(0.92f)
@@ -103,6 +119,8 @@ object FdroidRepo {
                     list
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: java.io.IOException) {
+                    throw e   // the network (offline, dropped, site down): shown as a message, not kept in the error log
                 } catch (e: Exception) {
                     CrashLog.record(c, "${rd.name} index refresh", e)
                     throw e

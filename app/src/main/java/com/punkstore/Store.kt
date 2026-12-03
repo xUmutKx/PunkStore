@@ -647,6 +647,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     val busy = mutableStateMapOf<String, Float>()
     val installed = mutableStateMapOf<String, Long>()
     private val installedVersionNames = mutableStateMapOf<String, String>()
+    /** Read with the installed list (on a background thread), so screens never ask the package manager themselves: while an install runs
+     *  the package manager is locked, and a call from the UI thread waits for it (the store froze and Android showed "not responding"). */
+    class InstMeta(val system: Boolean, val game: Boolean, val lastUpdate: Long)
+    var installedMeta by mutableStateOf<Map<String, InstMeta>>(emptyMap()); private set
     private var installedRefreshPending = false
     val dl = DownloadQueue(this)
     var localApps by mutableStateOf<List<AppItem>>(emptyList()); private set
@@ -707,10 +711,21 @@ class Store(app: Application) : AndroidViewModel(app) {
         awesomeStarted = true
         viewModelScope.launch {
             val items = runCatching { AwesomeRepo.all(getApplication()) }.getOrDefault(emptyList())
-            // curated entries and my own apps (real release info) win over a bare list entry
-            items.forEach { item ->
-                if (githubItemKey(item) !in ghMap) putGithubItem(item)
+            // curated entries and my own apps (real release info) win over a bare list entry. Thousands of entries: worked out on a
+            // background thread with one look-up table and added in one go (one by one on the UI thread it froze the store for 10+ s)
+            val have = ghMap.toMap()
+            val add = withContext(Dispatchers.Default) {
+                val taken = HashSet<String>()
+                have.values.forEach { e -> taken += e.source + "|" + (e.extra["repo"] ?: forgeOf(e.web)?.second ?: e.pkg) }
+                val out = LinkedHashMap<String, AppItem>()
+                items.forEach { item ->
+                    val key = githubItemKey(item)
+                    val repoKey = item.source + "|" + (item.extra["repo"] ?: forgeOf(item.web)?.second ?: item.pkg)
+                    if (key !in have && taken.add(repoKey)) out[key] = item
+                }
+                out
             }
+            ghMap.putAll(add)
         }
     }
 
@@ -722,6 +737,9 @@ class Store(app: Application) : AndroidViewModel(app) {
                 fdroid = FdroidRepo.refresh(getApplication()) { progress = it }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: java.io.IOException) {
+                // offline or the connection dropped: the saved catalog stays, the next return to the app tries again
+                error = t("F-Droid kataloğu yenilenemedi (bağlantı yok/koptu); kayıtlı liste kullanılıyor", "Could not refresh the F-Droid catalog (no or dropped connection); using the saved list")
             } catch (e: Exception) {
                 error = e.message ?: t("Bilinmeyen hata", "Unknown error")
                 CrashLog.record(getApplication(), "F-Droid catalog refresh", e)
@@ -843,6 +861,15 @@ class Store(app: Application) : AndroidViewModel(app) {
                     installed.putAll(codes)
                     installedVersionNames.keys.retainAll(names.keys)
                     installedVersionNames.putAll(names)
+                    installedMeta = now.associate { pi ->
+                        val ai = pi.applicationInfo
+                        pi.packageName to InstMeta(
+                            system = ai != null && (ai.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 ||
+                                listOf("/system", "/product", "/vendor", "/system_ext", "/apex", "/odm").any { ai.sourceDir.orEmpty().startsWith(it) }),
+                            game = ai?.category == android.content.pm.ApplicationInfo.CATEGORY_GAME,
+                            lastUpdate = pi.lastUpdateTime,
+                        )
+                    }
                     val off = now.filter { !it.applicationInfo.enabled }.map { it.packageName }
                     if (off.toSet() != disabledPkgs.toSet()) { disabledPkgs.clear(); disabledPkgs.addAll(off) }
                     installedSnapshotAt = System.currentTimeMillis()
@@ -886,14 +913,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun hasUpdate(a: AppItem): Boolean {
         if (a.pkg in ignored || ghReal(a.pkg) in ignored) return false
         if (!updateDisabled && isDisabled(a)) return false
-        val current = installed[a.pkg]?.let { it to installedVersionNames[a.pkg].orEmpty() } ?: runCatching {
-            val info = getApplication<Application>().packageManager.getPackageInfo(
-                a.pkg,
-                android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
-                    android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
-            )
-            info.longVersionCode to info.versionName.orEmpty()
-        }.getOrNull()
+        // only the installed list read in the background: never the package manager from here (this runs for every row on screen)
+        val current = installed[a.pkg]?.let { it to installedVersionNames[a.pkg].orEmpty() }
         val namedUpdate = current?.let { (code, installedName) ->
             hasCatalogUpdate(code, installedName, a.versionCode, a.versionName)
         } == true
@@ -904,16 +925,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (a.source != "GITHUB" && a.source != "GITLAB" && a.source != "CODEBERG" && a.source != "OBTAINIUM") return false
         val real = ghReal(a.pkg)
         if (isForgePkg(real) || real == getApplication<Application>().packageName || !installed.containsKey(real)) return false
-        return runCatching {
-            Updater.isNewer(
-                a.versionName,
-                getApplication<Application>().packageManager.getPackageInfo(
-                    real,
-                    android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
-                        android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
-                ).versionName.orEmpty()
-            )
-        }.getOrDefault(false)
+        return runCatching { Updater.isNewer(a.versionName, installedVersionNames[real].orEmpty()) }.getOrDefault(false)
     }
     fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg] ?: foundMap[pkg]
 
@@ -993,7 +1005,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     suspend fun searchAptoide(q: String): List<AppItem> = runCatching { AptoideRepo.search(q) }.getOrDefault(emptyList()).also { l -> if (l.isNotEmpty()) aptoideMap = aptoideMap + l.associateBy { it.pkg } }
 
     /** Every known direct-APK result for this package, then exact package lookups on Play and Aptoide. */
-    suspend fun sourcesOf(pkg: String): List<AppItem> = kotlinx.coroutines.coroutineScope {
+    suspend fun sourcesOf(pkg: String, part: (List<AppItem>) -> Unit = {}): List<AppItem> = kotlinx.coroutines.coroutineScope {
         ensureGithubSourcesLoaded()
         val ctx = getApplication<Application>()
         // a GitHub / web entry whose APK was already read knows its real package: the stores are asked for that one
@@ -1003,11 +1015,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         val known = (fdroid.filter { it.pkg == key } + more.filter { it.pkg == key } + listOfNotNull(playMap[key], aptoideMap[key], foundMap[pkg]) +
             ghMap.values.filter { it.pkg == pkg || it.pkg == key || ghReal(it.pkg) == key })
         val storeable = real != null && !key.startsWith("steam:")
-        val play = if (storeable && known.none { it.source == "PLAY" }) async { runCatching { PlayRepo.detail(ctx, key) }.getOrNull() } else null
-        val apt = if (storeable && known.none { it.source == "APTOIDE" }) async { runCatching { AptoideRepo.byPackage(key) }.getOrNull()?.also { aptoideMap = aptoideMap + (it.pkg to it) } } else null
+        // each source is handed to [part] (on the caller's thread) as soon as it is found, so the page fills in while the slow ones answer
+        fun give(l: List<AppItem>) { if (l.isNotEmpty()) launch { part(l) } }
+        give(known)
+        val play = if (storeable && known.none { it.source == "PLAY" }) async { runCatching { PlayRepo.detail(ctx, key) }.getOrNull()?.also { give(listOf(it)) } } else null
+        val apt = if (storeable && known.none { it.source == "APTOIDE" }) async { runCatching { AptoideRepo.byPackage(key) }.getOrNull()?.also { aptoideMap = aptoideMap + (it.pkg to it); give(listOf(it)) } } else null
         // the APK sites: APKCombo by package name, the others by the app's name
         val name = (self ?: known.firstOrNull())?.name.orEmpty()
-        val sites = if (name.isNotBlank() && !pkg.startsWith("steam:")) async { runCatching { Mirrors.findFor(name, real) }.getOrDefault(emptyList()).also(::keepFound) } else null
+        val sites = if (name.isNotBlank() && !pkg.startsWith("steam:")) async { runCatching { Mirrors.findFor(name, real) { l -> keepFound(l); give(l) } }.getOrDefault(emptyList()).also(::keepFound) } else null
         (known + listOfNotNull(play?.await(), apt?.await()) + sites?.await().orEmpty())
             .filter { it.hasDownloadableApk }
             .distinctBy { "${it.source}:${it.extra["repo"].orEmpty()}:${it.apkUrl.ifBlank { it.extra["ref"] ?: it.pkg }}" }

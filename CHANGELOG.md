@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.98
+- Fix the "not responding" freeze a few seconds after start: the awesome-list GitHub entries (thousands) were merged one by one on the UI thread, each compiling a regex and scanning the whole list; now merged once on a background thread with a lookup table and a precompiled regex.
+- Updates screen: "Ignore updates" is a bell button inside each app's card instead of an extra line under it.
+
+## 0.97
+- Fix "not responding" during installs: update badges, the library (system/game/last-updated sorting) and the installed-apps screens no longer call the package manager on the UI thread (it is locked while Android installs, so the store froze until the install ended). That data is now read once in the background with the installed list.
+- "Not responding" freezes are now in the error log: a watchdog records what the UI thread is stuck on after 5 s, and Android 11+ ANR reports from earlier runs are added at start.
+- APKMirror lists its recent versions in the version picker.
+- In-app browser: a Dark Reader style userscript makes every site AMOLED black (light pages inverted, dark-grey panels turned pure black), hides and removes ads as they appear and blocks script pop-ups.
+- APKPure downloads directly inside the app (by package name, APK or XAPK) instead of opening its site.
+
+## 0.95
+- In-app browser: shows as plain Chrome to the sites' checks (no WebView mark, third-party cookies on), a loading screen while a page starts, and a clear message with Retry / Open in browser when a site is down instead of a black, frozen screen. An "open in browser" button is always in the top bar.
+- The forced black page colours are gone (they hid some pages); pages are still darkened by the system and ad boxes stay hidden.
+
+## 0.94
+- F-Droid and repository indexes resume where a dropped connection stopped (Range requests, up to 5 tries) instead of failing; going to the background or switching networks no longer breaks the catalog refresh.
+- Network errors while refreshing (offline, dropped connection, repository down) are no longer written to the error log; the saved catalog stays and a short message is shown.
+
+## 0.93
+- App page sources are one closed row again: chosen source | chosen version | get. A tap on the source lists every source under it (browser-only sites included), a tap on the version lists that source's versions.
+- Sources appear as soon as each one is found instead of after all of them; no "Checking more sources" line.
+- In the open source list every source has its own version picker beside it; the sites that need a browser are rows of the same list.
+- The in-app browser is AMOLED black (no white screen while loading), blocks ad and pop-up hosts and hides leftover ad boxes.
+
 ## 0.92
 - Uptodown joins the sources table with its full list of old versions (up to ~40); the chosen version opens on its download page in the in-app browser (Uptodown requires a browser check) and the APK goes into the queue.
 

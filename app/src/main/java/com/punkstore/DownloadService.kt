@@ -49,7 +49,7 @@ class DownloadService : Service() {
         fun stop(c: Context) { wantStop = true; running?.let { r -> runCatching { r.halt() } } }
 
         /** Uygulamanın ikonunu bildirim için bir kez yükler (katalog görseli ya da kuruluysa sistem ikonu). */
-        suspend fun loadIcon(c: Context, a: AppItem) {
+        suspend fun loadIcon(c: Context, a: AppItem) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val bmp = if (a.icon != null) (coil.Coil.imageLoader(c).execute(ImageRequest.Builder(c).data(a.icon).size(128).allowHardware(false).build()).drawable?.toBitmap(128, 128))
                           else c.packageManager.getApplicationIcon(a.pkg).toBitmap(128, 128)
