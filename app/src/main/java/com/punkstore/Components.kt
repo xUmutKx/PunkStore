@@ -222,7 +222,7 @@ fun Tag(text: String, s: Store) {
 
 /** Liste satırı: Steam'de kapsül gibi, Material'de kart gibi. */
 @Composable
-fun AppRow(s: Store, a: AppItem, onOpen: (String) -> Unit, showSource: Boolean = true) {
+fun AppRow(s: Store, a: AppItem, onOpen: (String) -> Unit, showSource: Boolean = true, onIgnore: (() -> Unit)? = null, ignored: Boolean = false) {
     val st = s.design.steam
     val ctx = LocalContext.current
     Row(
@@ -244,6 +244,12 @@ fun AppRow(s: Store, a: AppItem, onOpen: (String) -> Unit, showSource: Boolean =
             }
         }
         Spacer(Modifier.width(8.dp))
+        // updates list: ignore (or stop ignoring) this app's updates, inside the card instead of a line under it
+        if (onIgnore != null) IconButton(onIgnore, Modifier.size(36.dp)) {
+            Icon(if (ignored) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
+                if (ignored) t("Yoksaymayı kaldır", "Stop ignoring") else t("Güncellemeleri yoksay", "Ignore updates"),
+                tint = if (st) Steam.dim else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (s.isInstalled(a)) IconButton({ s.uninstall(ctx, a.pkg) }, Modifier.size(36.dp)) {
             Icon(Icons.Filled.Delete, t("Kaldır", "Uninstall"), tint = if (st) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
         }

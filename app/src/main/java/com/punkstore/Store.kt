@@ -711,10 +711,21 @@ class Store(app: Application) : AndroidViewModel(app) {
         awesomeStarted = true
         viewModelScope.launch {
             val items = runCatching { AwesomeRepo.all(getApplication()) }.getOrDefault(emptyList())
-            // curated entries and my own apps (real release info) win over a bare list entry
-            items.forEach { item ->
-                if (githubItemKey(item) !in ghMap) putGithubItem(item)
+            // curated entries and my own apps (real release info) win over a bare list entry. Thousands of entries: worked out on a
+            // background thread with one look-up table and added in one go (one by one on the UI thread it froze the store for 10+ s)
+            val have = ghMap.toMap()
+            val add = withContext(Dispatchers.Default) {
+                val taken = HashSet<String>()
+                have.values.forEach { e -> taken += e.source + "|" + (e.extra["repo"] ?: forgeOf(e.web)?.second ?: e.pkg) }
+                val out = LinkedHashMap<String, AppItem>()
+                items.forEach { item ->
+                    val key = githubItemKey(item)
+                    val repoKey = item.source + "|" + (item.extra["repo"] ?: forgeOf(item.web)?.second ?: item.pkg)
+                    if (key !in have && taken.add(repoKey)) out[key] = item
+                }
+                out
             }
+            ghMap.putAll(add)
         }
     }
 

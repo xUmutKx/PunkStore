@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.98
+- Fix the "not responding" freeze a few seconds after start: the awesome-list GitHub entries (thousands) were merged one by one on the UI thread, each compiling a regex and scanning the whole list; now merged once on a background thread with a lookup table and a precompiled regex.
+- Updates screen: "Ignore updates" is a bell button inside each app's card instead of an extra line under it.
+
 ## 0.97
 - Fix "not responding" during installs: update badges, the library (system/game/last-updated sorting) and the installed-apps screens no longer call the package manager on the UI thread (it is locked while Android installs, so the store froze until the install ended). That data is now read once in the background with the installed list.
 - "Not responding" freezes are now in the error log: a watchdog records what the UI thread is stuck on after 5 s, and Android 11+ ANR reports from earlier runs are added at start.
