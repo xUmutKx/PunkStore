@@ -12,8 +12,8 @@ android {
         applicationId = "com.punkstore.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 90
-        versionName = "0.90"
+        versionCode = 91
+        versionName = "0.91"
     }
     val signingStoreFile = rootProject.file("app/release.keystore")
     val signingStorePassword = providers.environmentVariable("ANDROID_STORE_PASSWORD").orNull
@@ -25,6 +25,13 @@ android {
             storePassword = signingStorePassword
             keyAlias = signingKeyAlias
             keyPassword = signingKeyPassword
+        }
+        // a fixed key kept in the repository: every build (CI, local, debug or release) is signed the same way, so updates install over each other
+        create("fixed") {
+            storeFile = rootProject.file("app/punkstore.keystore")
+            storePassword = "punkstore"
+            keyAlias = "punkstore"
+            keyPassword = "punkstore"
         }
     }
     buildTypes {
@@ -38,8 +45,9 @@ android {
                 !signingStorePassword.isNullOrBlank() &&
                 !signingKeyAlias.isNullOrBlank() &&
                 !signingKeyPassword.isNullOrBlank()
-            ) signingConfigs.getByName("stableRelease") else signingConfigs.getByName("debug")
+            ) signingConfigs.getByName("stableRelease") else if (rootProject.file("app/punkstore.keystore").isFile) signingConfigs.getByName("fixed") else signingConfigs.getByName("debug")
         }
+        debug { if (rootProject.file("app/punkstore.keystore").isFile) signingConfig = signingConfigs.getByName("fixed") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -65,6 +73,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // the APK sites (APKCombo, APKMirror, AN1 ...) are read as HTML
+    implementation("org.jsoup:jsoup:1.18.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.gitlab.AuroraOSS:gplayapi:3.6.3")
     // the delivery data of Play (its compressed files) is read directly: its protobuf classes have to be on the compile path too (gplayapi keeps them to run time)

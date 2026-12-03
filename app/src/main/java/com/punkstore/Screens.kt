@@ -200,10 +200,12 @@ fun rememberSearch(s: Store, q: String, browse: Boolean): SearchState {
     var playRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var steamRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var aptRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
+    var siteRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
+    var ghRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(q) {
         val k = q.trim()
-        if (k.length < 2) { playRes = emptyList(); steamRes = emptyList(); aptRes = emptyList(); busy = false; return@LaunchedEffect }
+        if (k.length < 2) { playRes = emptyList(); steamRes = emptyList(); aptRes = emptyList(); siteRes = emptyList(); ghRes = emptyList(); busy = false; return@LaunchedEffect }
         kotlinx.coroutines.delay(180)   // yazmayı bitirmesini bekle; F-Droid sonuçları zaten anında yerelden gelir
         busy = true
         kotlinx.coroutines.coroutineScope {
@@ -211,16 +213,21 @@ fun rememberSearch(s: Store, q: String, browse: Boolean): SearchState {
             sc.launch { playRes = s.searchPlay(k) }
             sc.launch { steamRes = s.searchSteamStore(k) }
             sc.launch { aptRes = s.searchAptoide(k) }
+            // the APK sites and GitHub are asked once the typing stopped a little longer (GitHub allows few searches a minute)
+            sc.launch { kotlinx.coroutines.delay(450); ghRes = s.searchGithub(k) }
+            sc.launch { kotlinx.coroutines.delay(450); siteRes = s.searchMirrors(k) }
         }
         busy = false; s.noteSearch(k)
     }
-    val res = remember(q, s.apps, playRes, steamRes, aptRes, s.filters, browse) {
+    val res = remember(q, s.apps, playRes, steamRes, aptRes, siteRes, ghRes, s.filters, browse) {
         if (q.isBlank()) (if (browse || s.filters.active) s.filt(s.apps).take(150) else emptyList())
         else {
             // Aptoide's apps come after the others, only those no other source has (the app page lists every source of an app)
+            // an address or owner/repo typed in: that project comes first, as an app page (as Obtainium does)
+            val typed = if (q.contains('/')) ghRes.take(1) else emptyList()
             val main = s.filt(Rank.merge(q.trim(), s.search(q).take(200), playRes))
-            val seen = main.mapTo(HashSet()) { it.pkg }
-            (main + s.filt(aptRes).filter { seen.add(it.pkg) } + steamRes.filter { seen.add(it.pkg) })
+            val seen = (typed + main).mapTo(HashSet()) { it.pkg }
+            (typed + main + s.filt(aptRes).filter { seen.add(it.pkg) } + s.filt(siteRes).filter { seen.add(it.pkg) } + s.filt(ghRes).filter { seen.add(it.pkg) } + steamRes.filter { seen.add(it.pkg) })
         }
     }
     return SearchState(res, busy)

@@ -39,7 +39,7 @@ enum class Design(val steam: Boolean) { STEAM(true), STEAM2013(true), STEAM2006(
 class Store(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("punk", Context.MODE_PRIVATE)
     init {
-        GitHubRepo.cache = prefs
+        GitHubRepo.cache = prefs; Mirrors.prefs = prefs
         prefs.edit().remove("gh_rushiranpise/helper-for-morphe").apply()
     }
 
@@ -269,8 +269,9 @@ class Store(app: Application) : AndroidViewModel(app) {
                 lastCheck = System.currentTimeMillis(); prefs.edit().putLong("lastCheck", lastCheck).apply()
                 val n = updateCount + (if (selfUpdate != null) 1 else 0)
                 prefs.edit().putInt("updates_n", n).apply(); PunkWidgets.refresh(ctx)
-                if (n > 0 && autoCheck && n != prefs.getInt("notified", 0)) { Updater.notify(ctx, n); prefs.edit().putInt("notified", n).apply() }
-                if (n == 0) prefs.edit().putInt("notified", 0).apply()
+                // one notification when there are more updates than last time, and none while the store itself is open (its tab shows them)
+                if (n > 0 && autoCheck && n > prefs.getInt("notified", 0) && !AppState.foreground) Updater.notify(ctx, n)
+                prefs.edit().putInt("notified", n).apply()
             } finally {
                 checking = false
             }
@@ -593,7 +594,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
     var compactInstalled by mutableStateOf(prefs.getBoolean("compactInst", true)); private set
     fun changeCompactInstalled(v: Boolean) { compactInstalled = v; prefs.edit().putBoolean("compactInst", v).apply() }
-    var bgUpdate by mutableStateOf(prefs.getBoolean("bgUpdate", true)); private set
+    var bgUpdate by mutableStateOf(prefs.getBoolean("bgUpdate", false)); private set
+    /** Update disabled apps too (off by default: they are shown, with their update, but left alone). */
+    var updateDisabled by mutableStateOf(prefs.getBoolean("updDisabled", false)); private set
+    fun changeUpdateDisabled(v: Boolean) { updateDisabled = v; prefs.edit().putBoolean("updDisabled", v).apply() }
+    /** Installed apps that are switched off in Android's settings. */
+    val disabledPkgs = androidx.compose.runtime.mutableStateListOf<String>()
+    fun isDisabled(a: AppItem) = a.pkg in disabledPkgs || ghReal(a.pkg) in disabledPkgs
     fun changeBgUpdate(v: Boolean) { bgUpdate = v; prefs.edit().putBoolean("bgUpdate", v).apply(); AutoUpdate.apply(getApplication()) }
     var showSystem by mutableStateOf(prefs.getBoolean("showSystem", false)); private set
     fun changeShowSystem(v: Boolean) { showSystem = v; prefs.edit().putBoolean("showSystem", v).apply() }
@@ -686,7 +693,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             for (r in EXTRA_REPOS) {
                 val saved = withContext(Dispatchers.IO) { FdroidRepo.cached(ctx, r) }
                 val fresh = if (saved == null || FdroidRepo.cacheAgeMs(ctx, r) > 24 * 3600_000L) runCatching { FdroidRepo.refresh(ctx, r) { } }.getOrNull() else null
-                got += fresh ?: saved ?: emptyList()
+                // each entry knows its repository, so an app page can list IzzyOnDroid, microG ... as sources of their own
+                got += (fresh ?: saved ?: emptyList()).map { it.copy(extra = it.extra + ("repo" to r.name)) }
                 more = got.toList()
             }
         }
@@ -835,6 +843,8 @@ class Store(app: Application) : AndroidViewModel(app) {
                     installed.putAll(codes)
                     installedVersionNames.keys.retainAll(names.keys)
                     installedVersionNames.putAll(names)
+                    val off = now.filter { !it.applicationInfo.enabled }.map { it.packageName }
+                    if (off.toSet() != disabledPkgs.toSet()) { disabledPkgs.clear(); disabledPkgs.addAll(off) }
                     installedSnapshotAt = System.currentTimeMillis()
                     loadLocal()
                 } while (installedRefreshPending)
@@ -875,6 +885,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun isInstalled(a: AppItem) = installed.containsKey(a.pkg) || installed.containsKey(ghReal(a.pkg))
     fun hasUpdate(a: AppItem): Boolean {
         if (a.pkg in ignored || ghReal(a.pkg) in ignored) return false
+        if (!updateDisabled && isDisabled(a)) return false
         val current = installed[a.pkg]?.let { it to installedVersionNames[a.pkg].orEmpty() } ?: runCatching {
             val info = getApplication<Application>().packageManager.getPackageInfo(
                 a.pkg,
@@ -904,10 +915,78 @@ class Store(app: Application) : AndroidViewModel(app) {
             )
         }.getOrDefault(false)
     }
-    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg]
+    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg] ?: foundMap[pkg]
+
+    /** Apps found by a search on the APK sites and on GitHub (not part of any list): kept so their page can open. */
+    var foundMap by mutableStateOf<Map<String, AppItem>>(emptyMap()); private set
+    private fun keepFound(l: List<AppItem>) { if (l.isNotEmpty()) foundMap = foundMap + l.filter { it.pkg !in foundMap || foundMap[it.pkg]?.source == it.source }.associateBy { it.pkg } }
+    suspend fun searchMirrors(q: String): List<AppItem> = runCatching { Mirrors.searchAll(q) }.getOrDefault(emptyList()).also(::keepFound)
+
+    /**
+     * GitHub as Obtainium uses it: an address or "owner/repo" typed into the search opens that project as an app (its newest release with an
+     * APK, or the project page when it has none); any other search also asks GitHub for Android projects with that name.
+     */
+    suspend fun searchGithub(q: String): List<AppItem> = withContext(Dispatchers.IO) {
+        val k = q.trim()
+        val entry = sourceEntry(k)
+        val direct = if (entry != null && (k.contains("://") || k.contains('/'))) listOfNotNull(runCatching { GitHubRepo.itemAny(entry, t("Arama", "Search")) }.getOrNull()
+            ?: forgeOf(k.let { if (it.contains("://")) it else "https://github.com/$it" })?.let { (f, full) -> AppItem(f.prefix + full, full.substringAfterLast('/'), summary = "${f.label} · $full", source = f.source, web = "https://${f.host}/$full", developer = full.substringBefore('/'), icon = if (f == Forge.GITHUB) "https://github.com/${full.substringBefore('/')}.png?size=128" else null) })
+            else emptyList()
+        if (direct.isNotEmpty() || k.length < 3) return@withContext direct.also(::keepFound)
+        runCatching {
+            val u = "https://api.github.com/search/repositories?per_page=12&sort=stars&q=" + java.net.URLEncoder.encode("$k android in:name,description,topics fork:false archived:false", "UTF-8")
+            http.newCall(okhttp3.Request.Builder().url(u).header("Accept", "application/vnd.github+json").build()).execute().use { r ->
+                if (!r.isSuccessful) return@use emptyList()
+                val items = json.parseToJsonElement(r.body!!.string()).jsonObject["items"]?.jsonArray.orEmpty()
+                items.map { it.jsonObject }.mapNotNull { o ->
+                    val full = o["full_name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val pkg = "gh:$full"
+                    ghMap.values.firstOrNull { it.pkg == pkg } ?: AppItem(pkg, GitHubRepo.displayName(full, o["name"]?.jsonPrimitive?.contentOrNull.orEmpty()),
+                        summary = o["description"]?.jsonPrimitive?.contentOrNull.orEmpty(), icon = "https://github.com/${full.substringBefore('/')}.png?size=128",
+                        source = "GITHUB", web = "https://github.com/$full", developer = full.substringBefore('/'), tags = listOf("GitHub"),
+                        rating = 0f, installs = (o["stargazers_count"]?.jsonPrimitive?.longOrNull ?: 0L).let { if (it > 0) "★ $it" else "" })
+                }
+            }
+        }.getOrDefault(emptyList()).also(::keepFound)
+    }
+
+    /** The name a source is shown with: an F-Droid repository by its own name (IzzyOnDroid, microG ...). */
+    fun sourceLabel(a: AppItem) = a.extra["repo"]?.takeIf { a.source == "FDROID" } ?: sourceName(a.source)
+
+    /**
+     * The versions [a]'s source offers, newest first, each an item of its own: F-Droid and IzzyOnDroid from their package API, GitHub /
+     * GitLab / Codeberg releases with an APK, and the APK sites' own lists. Empty when only the current one can be had (Play, Aptoide).
+     */
+    suspend fun versionsOf(a: AppItem): List<AppItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            when {
+                a.source == "FDROID" -> {
+                    val (api, repo) = when (a.extra["repo"]) {
+                        null, "F-Droid" -> "https://f-droid.org/api/v1/packages/" to FDROID
+                        "IzzyOnDroid" -> "https://apt.izzysoft.de/fdroid/api/v1/packages/" to "https://apt.izzysoft.de/fdroid/repo"
+                        else -> return@runCatching emptyList()
+                    }
+                    val txt = http.newCall(okhttp3.Request.Builder().url(api + a.pkg).build()).execute().use { if (it.isSuccessful) it.body!!.string() else "" }
+                    val l = runCatching { json.parseToJsonElement(txt).jsonObject["packages"]?.jsonArray.orEmpty() }.getOrDefault(emptyList())
+                    l.mapNotNull { v ->
+                        val o = v.jsonObject
+                        val code = o["versionCode"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null
+                        val name = o["versionName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (code == a.versionCode) a else a.copy(versionName = name, versionCode = code, apkUrl = "$repo/${a.pkg}_$code.apk", apkSha256 = "", apkSize = 0)
+                    }
+                }
+                a.source in setOf("GITHUB", "GITLAB", "CODEBERG", "OBTAINIUM") -> {
+                    val (forge, full) = forgeOf(a.web) ?: forgeOfPkg(a.pkg) ?: return@runCatching emptyList()
+                    ForgeRepo.load(forge, full)?.releases.orEmpty().mapNotNull { r -> releaseApkAsset(r)?.let { releaseItem(a, r, it) } }
+                }
+                Mirrors.isMirror(a.source) -> Mirrors.versions(a)
+                else -> emptyList()
+            }
+        }.getOrDefault(emptyList()).take(60)
+    }
 
     /** The group of a source in the filters (GitHub, GitLab and Codeberg are one). */
-    fun srcKey(s: String) = if (s == "GITLAB" || s == "CODEBERG") "GITHUB" else s
+    fun srcKey(s: String) = if (s == "GITLAB" || s == "CODEBERG") "GITHUB" else if (Mirrors.isMirror(s)) "SITES" else s
 
     /** Aptoide's apps found by the searches, by package name. */
     var aptoideMap by mutableStateOf<Map<String, AppItem>>(emptyMap()); private set
@@ -917,13 +996,21 @@ class Store(app: Application) : AndroidViewModel(app) {
     suspend fun sourcesOf(pkg: String): List<AppItem> = kotlinx.coroutines.coroutineScope {
         ensureGithubSourcesLoaded()
         val ctx = getApplication<Application>()
-        val known = (listOfNotNull(apps.firstOrNull { it.pkg == pkg }, playMap[pkg], aptoideMap[pkg]) +
-            ghMap.values.filter { it.pkg == pkg || ghReal(it.pkg) == pkg })
-        val play = if (known.none { it.source == "PLAY" } && !pkg.startsWith("steam:") && !pkg.startsWith("gh:")) async { runCatching { PlayRepo.detail(ctx, pkg) }.getOrNull() } else null
-        val apt = if (known.none { it.source == "APTOIDE" } && !pkg.startsWith("steam:") && !pkg.startsWith("gh:")) async { AptoideRepo.byPackage(pkg)?.also { aptoideMap = aptoideMap + (it.pkg to it) } } else null
-        (known + listOfNotNull(play?.await(), apt?.await()))
+        // a GitHub / web entry whose APK was already read knows its real package: the stores are asked for that one
+        val real = ghReal(pkg).takeIf { !isForgePkg(it) && !it.startsWith("steam:") }
+        val key = real ?: pkg
+        val self = byPkg(pkg)
+        val known = (fdroid.filter { it.pkg == key } + more.filter { it.pkg == key } + listOfNotNull(playMap[key], aptoideMap[key], foundMap[pkg]) +
+            ghMap.values.filter { it.pkg == pkg || it.pkg == key || ghReal(it.pkg) == key })
+        val storeable = real != null && !key.startsWith("steam:")
+        val play = if (storeable && known.none { it.source == "PLAY" }) async { runCatching { PlayRepo.detail(ctx, key) }.getOrNull() } else null
+        val apt = if (storeable && known.none { it.source == "APTOIDE" }) async { runCatching { AptoideRepo.byPackage(key) }.getOrNull()?.also { aptoideMap = aptoideMap + (it.pkg to it) } } else null
+        // the APK sites: APKCombo by package name, the others by the app's name
+        val name = (self ?: known.firstOrNull())?.name.orEmpty()
+        val sites = if (name.isNotBlank() && !pkg.startsWith("steam:")) async { runCatching { Mirrors.findFor(name, real) }.getOrDefault(emptyList()).also(::keepFound) } else null
+        (known + listOfNotNull(play?.await(), apt?.await()) + sites?.await().orEmpty())
             .filter { it.hasDownloadableApk }
-            .distinctBy { "${it.source}:${it.apkUrl.ifBlank { it.pkg }}" }
+            .distinctBy { "${it.source}:${it.extra["repo"].orEmpty()}:${it.apkUrl.ifBlank { it.extra["ref"] ?: it.pkg }}" }
     }
     /** Bilinen her kaynaktan (katalog, kayıtlı, cihaz) */
     fun anyPkg(pkg: String) = byPkg(pkg) ?: resolve(pkg) ?: localApps.firstOrNull { it.pkg == pkg } ?: steamOwned.firstOrNull { it.pkg == pkg }

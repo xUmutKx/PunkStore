@@ -104,6 +104,7 @@ private fun ActionButtonCore(s: Store, a: AppItem, modifier: Modifier = Modifier
         st == DlState.QUEUED -> t("Sırada…", "Queued…")
         st == DlState.DOWNLOADING -> "%${(task.progress * 100).toInt()}"
         st == DlState.VERIFYING -> t("Doğrulanıyor…", "Verifying…")
+        st == DlState.INSTALLING && a.pkg in InstallBus.waiting -> t("Onayla", "Confirm")
         st == DlState.INSTALLING -> t("Kuruluyor…", "Installing…")
         st == DlState.PAUSED -> t("Devam  ", "Resume  ") + "%${(task.progress * 100).toInt()}"
         st == DlState.FAILED -> t("Tekrar dene", "Retry")
@@ -117,6 +118,7 @@ private fun ActionButtonCore(s: Store, a: AppItem, modifier: Modifier = Modifier
             isSteam -> Browser.open(a.web)
             st == DlState.DOWNLOADING || st == DlState.QUEUED -> s.dl.pause(a.pkg)
             st == DlState.PAUSED || st == DlState.FAILED -> s.dl.resume(a.pkg)
+            st == DlState.INSTALLING && a.pkg in InstallBus.waiting -> (ctx as? android.app.Activity)?.let { InstallBus.showNext(it) } ?: Unit
             st == DlState.VERIFYING || st == DlState.INSTALLING -> Unit
             inst && !upd -> s.open(ctx, a.pkg)
             else -> s.getOrUpdate(a, ctx)
@@ -201,7 +203,7 @@ fun dlStatus(tk: DlTask): String = when (tk.state) {
     }
     DlState.PAUSED -> t("Duraklatıldı", "Paused") + "  ·  ${sizeText(tk.bytes).ifBlank { "0 KB" }}" + (if (tk.total > 0) " / ${sizeText(tk.total)}" else "")
     DlState.VERIFYING -> t("SHA-256 doğrulanıyor…", "Verifying SHA-256…")
-    DlState.INSTALLING -> t("Kuruluyor…", "Installing…")
+    DlState.INSTALLING -> if (tk.pkg in InstallBus.waiting) t("Onay bekliyor — dokun", "Waiting for your OK — tap") else t("Kuruluyor…", "Installing…")
     DlState.DONE -> "✓ " + t("Kuruldu", "Installed")
     DlState.FAILED -> tk.error ?: t("Hata", "Error")
 }
@@ -370,7 +372,8 @@ fun DownloadDock(s: Store, onOpen: () -> Unit) {
         val bg = if (mat) MaterialTheme.colorScheme.surfaceContainerHigh else Steam.panel
         val fg = if (mat) MaterialTheme.colorScheme.onSurface else Color.White
         val dim = if (mat) MaterialTheme.colorScheme.onSurfaceVariant else Steam.dim
-        Column(Modifier.fillMaxWidth().background(bg).clickable(onClick = onOpen)) {
+        val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+        Column(Modifier.fillMaxWidth().background(bg).clickable { if (tk.pkg in InstallBus.waiting && act != null) InstallBus.showNext(act) else onOpen() }) {
             if (!mat && Steam.pal !== PAL_MODERN) Box(Modifier.fillMaxWidth().height(1.dp).background(Steam.edgeHi))
             DlBar(prog, color = if (tk.state == DlState.FAILED) Color(0xFFA34C25) else if (mat) MaterialTheme.colorScheme.primary else Steam.btn, track = if (mat) MaterialTheme.colorScheme.surfaceVariant else Color(0x33FFFFFF))
             Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {

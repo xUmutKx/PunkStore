@@ -42,7 +42,7 @@ data class AppItem(
 
 /** Kapak: önce yatay afiş (feature graphic / cover), yoksa ilk ekran görüntüsü. */
 val AppItem.cover: String? get() = banner.ifBlank { screenshots.firstOrNull().orEmpty() }.ifBlank { null }
-val AppItem.hasDownloadableApk: Boolean get() = source == "PLAY" || apkUrl.isNotBlank()
+val AppItem.hasDownloadableApk: Boolean get() = source == "PLAY" || apkUrl.isNotBlank() || forgeOfPkg(pkg) != null || (Mirrors.isMirror(source) && extra["ref"] != null)
 
 internal fun preferredUpdateSource(candidates: List<AppItem>, installedSource: String?): AppItem? =
     candidates.firstOrNull { it.source == installedSource }

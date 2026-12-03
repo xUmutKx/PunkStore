@@ -102,12 +102,21 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
             SteamSection(t("Güncellemeler", "Updates"))
             SteamSwitchRow(t("Otomatik denetle ve bildir", "Auto-check and notify"), on = s.autoCheck) { s.changeAutoCheck(it) }
             SteamSwitchRow(t("Arka planda otomatik güncelle", "Update apps automatically in the background"), t("Uygulama kapalıyken güncellemeleri indirir ve kurar. Root ya da bu uygulamanın kurduğu uygulamalarda onaysız; diğerlerinde sistem onay ister.", "Downloads and installs updates while the app is closed. Silent with root or for apps this store installed; otherwise Android asks to confirm."), s.bgUpdate) { s.changeBgUpdate(it) }
+            SteamSwitchRow(t("Devre dışı uygulamaları da güncelle", "Update disabled apps too"), t("Kapalıyken devre dışı uygulamalar listede görünür ama güncellenmez.", "When off, disabled apps are listed but not updated."), s.updateDisabled) { s.changeUpdateDisabled(it) }
             Row(Modifier.fillMaxWidth().background(Steam.panel).padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Sıklık", "Every"), color = Steam.dim, fontSize = 15.sp)
                 listOf(1, 3, 6, 12, 24).forEach { h ->
                     val on = s.intervalH == h
                     Text("$h" + t(" sa", "h"), Modifier.clip(RoundedCornerShape(4.dp)).background(if (on) Steam.blue else Steam.panel2).pressScale({ s.changeInterval(h) }).padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                 }
+            }
+
+            SteamSection(t("APK siteleri", "APK sites"))
+            Mirrors.sites.forEach { site ->
+                var on by remember(site.id) { mutableStateOf(Mirrors.on(site.id)) }
+                SteamSwitchRow(site.name + if (site.mod) " · MOD" else "",
+                    if (site.direct) t("Arama ve uygulama sayfasında; dosya doğrudan kuyruğa iner", "In search and on app pages; the file goes straight to the queue")
+                    else t("Uygulama sayfasında; sayfası mağazanın tarayıcısında açılır, APK kuyruğa iner", "On app pages; its page opens in the store's browser and the APK goes to the queue"), on) { on = it; Mirrors.set(site.id, it) }
             }
 
             SteamSection("Google Play")

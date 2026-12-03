@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.91
+- Never freeze on install: downloads and installs run outside the download slot, install confirmations are queued and shown when the app comes back, and a stuck confirmation ends with an error after 30 minutes.
+- App page shows an always-open source table: source on the left (Google Play, F-Droid, IzzyOnDroid, GitHub/GitLab, APK sites), a direct version picker on the right.
+- Fix apps whose first source is GitHub or F-Droid; list every repository that carries the app.
+- New APK sites, enabled by default and downloaded inside the app: APKCombo, APKMirror, APKMODY, AN1, MODYOLO, LiteAPKs (Uptodown, APKPure, PDALIFE and TapTap open in the in-app browser). XAPK/APKS/APKM bundles are installed with the splits this phone needs.
+- Search finds GitHub repositories too; a GitHub URL or owner/repo opens the app page directly (Obtainium style).
+- Sites that need a browser check open in the in-app browser instead of an external one, and the APK it downloads goes into the queue.
+- Fewer notifications: update notice only when the count grows and the app is in the background; progress updates throttled; one notification for pending confirmations.
+- Google Play token errors (invalid JSON / rate limit) are reported clearly and retried after a cooldown; network errors no longer reset the session.
+- Disabled apps are shown but not updated unless "Update disabled apps too" is on. Background auto-update is off by default.
+- All builds are signed with one fixed key, so updates install over each other (one last uninstall is needed coming from an older build).
+
 ## 0.90
 - Keep Google Play search work structured and cancellable, and cap concurrent search requests to prevent worker-thread and memory spikes while typing.
 

@@ -27,6 +27,8 @@ object Cfg {
     }
     fun deleteApk(c: Context) = sp(c).getBoolean("delApk", true)
     fun wifiOnly(c: Context) = sp(c).getBoolean("wifiOnly", false)
+    /** Disabled apps are listed like the others but not updated, unless this is switched on (off by default). */
+    fun updateDisabled(c: Context) = sp(c).getBoolean("updDisabled", false)
     fun wifiOk(c: Context): Boolean {
         val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -105,12 +107,20 @@ object Installer {
     }
 }
 
+/** Whether a screen of the store is visible (set by MainActivity). */
+object AppState {
+    @Volatile var foreground = false
+    @Volatile var activity: android.app.Activity? = null
+}
+
 class InstallReceiver : BroadcastReceiver() {
     @Suppress("DEPRECATION")
     override fun onReceive(c: Context, i: Intent) {
         val pkg = i.getStringExtra("pkg") ?: i.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)
         when (val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            // Android shows the confirmation only while the store is on screen: from the background the screen was blocked without a word and the
+            // download sat at "Installing…" for good. It is kept, shown at once when the store is open, else by a notification and on the next open.
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { InstallBus.needConfirm(c, pkg ?: "?", it) }
             PackageInstaller.STATUS_SUCCESS -> pkg?.let { InstallBus.result(it, true, null) }
             else -> pkg?.let { InstallBus.result(it, false, when (st) {
                 PackageInstaller.STATUS_FAILURE_ABORTED -> t("Kurulum iptal edildi", "Install cancelled")

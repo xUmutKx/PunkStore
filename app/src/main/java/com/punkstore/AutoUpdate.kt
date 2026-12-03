@@ -19,7 +19,7 @@ import java.io.File
 object AutoUpdate {
     private const val JOB = 4201
     private fun prefs(c: Context) = c.getSharedPreferences("punk", Context.MODE_PRIVATE)
-    fun enabled(c: Context) = prefs(c).getBoolean("bgUpdate", true)
+    fun enabled(c: Context) = prefs(c).getBoolean("bgUpdate", false)
 
     fun apply(c: Context) {
         val js = c.getSystemService(JobScheduler::class.java)
@@ -92,6 +92,11 @@ object AutoUpdate {
             }
         }
         selfLast?.let { todo.add(it) }
+        // disabled apps are left alone unless the setting says otherwise
+        if (!Cfg.updateDisabled(c)) {
+            val off = installedPackages.filter { !it.value.applicationInfo.enabled }.keys
+            todo.removeAll { a -> a.pkg in off || (prefs(c).getString("ghreal_${a.pkg}", null) ?: GitHubRepo.knownReal(a.pkg.removePrefix("gh:"))) in off }
+        }
         var done = 0
         todo.take(15).forEach { a -> if (runCatching { update(c, a) }.isSuccess) done++ }
         if (done > 0) DownloadService.done(c, "autoupdate", "Punk Store", null, t("$done uygulama arka planda güncellendi", "$done apps updated in the background"))

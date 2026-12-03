@@ -9,3 +9,6 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn okhttp3.internal.platform.**
+# jsoup: optional dependencies it can use when present
+-dontwarn org.jspecify.annotations.**
+-dontwarn com.google.re2j.**

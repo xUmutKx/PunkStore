@@ -24,6 +24,9 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 
+/** A site's file can only be had through its page (a check made for people): the page is opened in the store's browser instead. */
+class BrowserNeeded(val url: String, msg: String) : Exception(msg)
+
 enum class DlState { QUEUED, DOWNLOADING, PAUSED, VERIFYING, INSTALLING, DONE, FAILED }
 
 /** Tek bir indirme işinin anlık durumu (Compose bu nesneyi izler; her değişimde yeni kopya yazılır). */
@@ -94,14 +97,23 @@ class DownloadQueue(private val s: Store) {
         synchronized(saveOnly) { if (save) saveOnly.add(a.pkg) else saveOnly.remove(a.pkg) }
         synchronized(cancelled) { cancelled.remove(a.pkg) }
         put(DlTask(a.pkg, a.name, a.icon, a.source, DlState.QUEUED, cur?.bytes ?: 0, cur?.total ?: a.apkSize))
+        // the very item is kept (its source, version and address), so a pause or a restart resumes that file and not another source's
+        runCatching { prefs.edit().putString("dli_" + a.pkg, json.encodeToString(AppItem.serializer(), a.copy(description = "", screenshots = emptyList()))).apply() }
         persist()
         runCatching { DownloadService.start(ctx) }
         s.viewModelScope.launch { DownloadService.loadIcon(ctx, a) }
         jobs[a.pkg] = s.viewModelScope.launch {
             try {
-                sem.withPermit { run(a) }
+                // the download holds one of the two places; the install (which can wait for the person's confirmation) does not, so the queue goes on
+                val ready = sem.withPermit { run(a) }
+                if (ready != null) install(a, ready.first, ready.second)
             } catch (e: CancellationException) {
                 // duraklatma / iptal: durum pause()/cancel() içinde ayarlandı
+            } catch (e: BrowserNeeded) {
+                // the site wants a person (a check, Cloudflare): its page opens in the store's browser, and the APK it gives goes into this queue
+                tasks.remove(a.pkg); s.busy.remove(a.pkg); DownloadService.clear(ctx, a.pkg)
+                withContext(Dispatchers.Main) { Browser.open(e.url) }
+                s.report(e.message ?: e.url)
             } catch (e: Throwable) {
                 if (synchronized(cancelled) { cancelled.remove(a.pkg) }) return@launch
                 val msg = friendly(e)
@@ -122,12 +134,15 @@ class DownloadQueue(private val s: Store) {
         DownloadService.clear(ctx, pkg)
     }
 
-    fun resume(pkg: String) { s.resolve(pkg)?.let { enqueue(it) } ?: tasks.remove(pkg) }
+    /** The item that was queued (kept on disk), else what the store knows under that name. */
+    private fun saved(pkg: String): AppItem? = runCatching { prefs.getString("dli_$pkg", null)?.let { json.decodeFromString(AppItem.serializer(), it) } }.getOrNull()
+    fun resume(pkg: String) { (saved(pkg) ?: s.resolve(pkg))?.let { enqueue(it) } ?: tasks.remove(pkg) }
 
     /** İptal: işi durdurur, yarım dosyaları siler, listeden kaldırır. */
     fun cancel(pkg: String) {
         synchronized(cancelled) { cancelled.add(pkg) }
-        runCatching { jobs[pkg]?.cancel(); tasks.remove(pkg); s.busy.remove(pkg); persist() }
+        runCatching { jobs[pkg]?.cancel(); tasks.remove(pkg); s.busy.remove(pkg); persist(); prefs.edit().remove("dli_$pkg").apply() }
+        InstallBus.forget(pkg)
         // dosya silme + bildirim temizliği ana iş parçacığını tutmasın, hata verirse uygulamayı düşürmesin
         s.viewModelScope.launch(Dispatchers.IO) {
             delay(300) // indirme iş parçacığı bağlantıyı bıraksın
@@ -143,12 +158,13 @@ class DownloadQueue(private val s: Store) {
     fun clearFinished() = tasks.values.filter { it.state == DlState.DONE || it.state == DlState.FAILED }.forEach { tasks.remove(it.pkg) }
 
     // ---------------- iş akışı ----------------
-    private suspend fun run(a: AppItem) {
+    /** Fetches and checks the files of [a]; null when there is nothing left to install (saved to Downloads). */
+    private suspend fun run(a: AppItem): Pair<List<File>, File>? {
         upd(a.pkg) { it.copy(state = DlState.DOWNLOADING, error = null) }
         DownloadService.progress(ctx, a.pkg, a.name, 0)
         val files = withContext(Dispatchers.IO) { resolveFiles(a) }
         val total = files.sumOf { it.netSize }.takeIf { it > 0 } ?: a.apkSize
-        val dir = File(ctx.cacheDir, "apk/${a.pkg}/${a.versionCode}").apply { mkdirs() }
+        val dir = File(ctx.cacheDir, "apk/${a.pkg}/${dirKey(a)}").apply { mkdirs() }
         // eski sürümlerin yarım dosyaları
         dir.parentFile?.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
         val have = files.withIndex().sumOf { (i, f) -> fileFor(dir, i, f).let { if (it.exists()) f.netSize else File(it.path + (if (f.packed) ".gz.part" else ".part")).length() } }
@@ -166,7 +182,7 @@ class DownloadQueue(private val s: Store) {
                 fetch(f.gzUrl, gz, f.gzSize, onRetry = { n -> upd(a.pkg) { it.copy(attempt = n) } }) { b ->
                     val now = System.currentTimeMillis(); val cur = doneBefore + b
                     if (now - lastT >= 500) { val inst = (cur - lastB) * 1000.0 / (now - lastT); speed = if (speed == 0.0) inst else speed * .7 + inst * .3; lastT = now; lastB = cur }
-                    if (now - lastUi >= 120 || cur >= total) {
+                    if (now - lastUi >= 300 || cur >= total) {
                         lastUi = now
                         upd(a.pkg) { it.copy(bytes = cur, speed = speed.toLong(), attempt = 0) }
                         DownloadService.progress(ctx, a.pkg, a.name, (cur * 100 / total.coerceAtLeast(1)).toInt(), speed.toLong(), tasks[a.pkg]?.eta ?: -1)
@@ -180,7 +196,7 @@ class DownloadQueue(private val s: Store) {
             fetch(f.url, dest, f.size, onRetry = { n -> upd(a.pkg) { it.copy(attempt = n) } }) { b ->
                 val now = System.currentTimeMillis(); val cur = doneBefore + b
                 if (now - lastT >= 500) { val inst = (cur - lastB) * 1000.0 / (now - lastT); speed = if (speed == 0.0) inst else speed * .7 + inst * .3; lastT = now; lastB = cur }
-                if (now - lastUi >= 120 || cur >= total) {
+                if (now - lastUi >= 300 || cur >= total) {
                     lastUi = now
                     upd(a.pkg) { it.copy(bytes = cur, speed = speed.toLong(), attempt = 0) }
                     DownloadService.progress(ctx, a.pkg, a.name, (cur * 100 / total.coerceAtLeast(1)).toInt(), speed.toLong(), tasks[a.pkg]?.eta ?: -1)
@@ -198,7 +214,13 @@ class DownloadQueue(private val s: Store) {
             }
         }
 
-        check(abiOk(out)) { noAbi() }
+        // an XAPK / APKS / APKM bundle (APKCombo, APKMirror, the mod sites): its APKs are taken out, only those this phone needs
+        val apks = withContext(Dispatchers.IO) { if (out.size == 1) Bundles.expand(ctx, out[0], dir) ?: out else out }
+        check(abiOk(apks)) { noAbi() }
+        return finish(a, apks, dir)
+    }
+
+    private suspend fun finish(a: AppItem, out: List<File>, dir: File): Pair<List<File>, File>? {
         if (wasSave(a.pkg)) {
             // only the file is wanted: it goes to the Downloads folder (one APK as it is, several as a .apks zip) and nothing is installed
             val where = withContext(Dispatchers.IO) { exportToDownloads(ctx, a, out) }
@@ -208,22 +230,28 @@ class DownloadQueue(private val s: Store) {
             DownloadService.done(ctx, a.pkg, a.name, null)
             delay(4000)
             if (tasks[a.pkg]?.state == DlState.DONE) tasks.remove(a.pkg)
-            return
+            return null
         }
+        return out to dir
+    }
+
+    private suspend fun install(a: AppItem, out: List<File>, dir: File) {
         // GitHub sürümlerinde paket adı bilinmez: indirilen APK'dan okunup eşlenir (kurulu durumu için)
         if (isForgePkg(a.pkg)) runCatching { ctx.packageManager.getPackageArchiveInfo(out.first().path, 0)?.packageName }.getOrNull()?.let { s.setGhReal(a.pkg, it) }
         upd(a.pkg) { it.copy(state = DlState.INSTALLING) }
         DownloadService.installing(ctx, a.pkg, a.name)
         val wait = InstallBus.expect(a.pkg)
         withContext(Dispatchers.IO) { Installer.installMany(ctx, out, a.pkg) }
-        val res: String? = when (Cfg.method(ctx)) {
-            InstallMethod.SESSION -> withTimeoutOrNull(15 * 60_000L) { wait.await() } ?: ""   // "" = sonuç gelmedi, sorun sayma
+        val res: String = when (Cfg.method(ctx)) {
+            // the confirmation can wait while the store is closed (a notification asks for it); not forever: the file stays, Get tries again
+            InstallMethod.SESSION -> withTimeoutOrNull(30 * 60_000L) { wait.await() } ?: t("Kurulum onaylanmadı; tekrar dokun", "The install was not confirmed; tap again")
             else -> ""
         }
         InstallBus.forget(a.pkg)
-        if (res != null && res.isNotEmpty() && res != InstallBus.OK) error(res)
+        if (res.isNotEmpty() && res != InstallBus.OK) error(res)
         if (Cfg.deleteApk(ctx)) dir.parentFile?.deleteRecursively()
         tasks[a.pkg]?.let { put(it.copy(state = DlState.DONE, speed = 0)) }
+        prefs.edit().remove("dli_" + a.pkg).apply()
         s.onInstalled(a)
         DownloadService.done(ctx, a.pkg, a.name, null)
         delay(4000)
@@ -253,10 +281,16 @@ class DownloadQueue(private val s: Store) {
         return fname
     }
 
+    /** The folder of one version from one source (two sources of the same version are not the same file). */
+    private fun dirKey(a: AppItem) = a.versionCode.toString() + "-" + Integer.toHexString((a.source + a.versionName + a.apkUrl.substringBefore('?') + a.extra["ver"].orEmpty()).hashCode())
+
     private fun fileFor(dir: File, i: Int, f: DlFile) = File(dir, "$i-${f.name.ifBlank { "base" }.replace('/', '_').removeSuffix(".apk")}.apk")
 
     private suspend fun resolveFiles(a: AppItem): List<DlFile> = if (a.source == "PLAY") {
         playFiles(ctx, a)
+    } else if (Mirrors.isMirror(a.source)) {
+        // an APK site: its (short-lived) file address is asked for now; a site that wants a person opens its page instead (BrowserNeeded)
+        listOf(DlFile(Mirrors.resolve(a), "base", 0L, ""))
     } else {
         // An entry from a source list may only name the project: resolve its newest APK-bearing release at download time.
         var item = a
@@ -283,7 +317,7 @@ class DownloadQueue(private val s: Store) {
     /** Açılışta: önceki oturumdan kalan işler "duraklatıldı" olarak listeye döner (otomatik inmez, kota yemez). */
     fun restore() {
         (prefs.getString("dlq", "") ?: "").split(',').filter { it.isNotBlank() && it !in tasks }.forEach { p ->
-            val a = s.resolve(p) ?: return@forEach
+            val a = saved(p) ?: s.resolve(p) ?: return@forEach
             val part = File(ctx.cacheDir, "apk/$p").walk().filter { it.isFile }.sumOf { it.length() }
             if (part > 0) put(DlTask(p, a.name, a.icon, a.source, DlState.PAUSED, part, a.apkSize))
         }
@@ -450,9 +484,43 @@ class DownloadQueue(private val s: Store) {
 object InstallBus {
     const val OK = "\u0000ok"
     private val waits = mutableMapOf<String, CompletableDeferred<String>>()
+    /** Confirmation screens Android asked for that could not be shown yet (the store was not on screen), oldest first. */
+    private val confirms = LinkedHashMap<String, Intent>()
+    /** Packages whose confirmation screen is waiting: the download list says so. */
+    val waiting = androidx.compose.runtime.mutableStateListOf<String>()
     @Synchronized fun expect(pkg: String) = CompletableDeferred<String>().also { waits[pkg] = it }
-    @Synchronized fun forget(pkg: String) { waits.remove(pkg) }
-    @Synchronized fun result(pkg: String, ok: Boolean, msg: String?) { waits[pkg]?.complete(if (ok) OK else msg?.ifBlank { null } ?: t("Kurulum başarısız", "Install failed")) }
+    @Synchronized fun forget(pkg: String) { waits.remove(pkg); confirms.remove(pkg); runCatching { waiting.remove(pkg) } }
+    @Synchronized fun result(pkg: String, ok: Boolean, msg: String?) {
+        confirms.remove(pkg); runCatching { waiting.remove(pkg) }
+        waits[pkg]?.complete(if (ok) OK else msg?.ifBlank { null } ?: t("Kurulum başarısız", "Install failed"))
+    }
+
+    /** Android wants the person to confirm the install of [pkg]: shown now when the store is open, otherwise kept and announced. */
+    fun needConfirm(c: Context, pkg: String, i: Intent) {
+        synchronized(this) { confirms[pkg] = i; if (pkg !in waiting) runCatching { waiting.add(pkg) } }
+        val a = AppState.activity
+        if (AppState.foreground && a != null) a.runOnUiThread { showNext(a) } else announce(c)
+    }
+
+    /** One confirmation at a time (several screens at once hid each other); the next one comes when the store is back on screen. */
+    fun showNext(a: android.app.Activity) {
+        val i = synchronized(this) { confirms.entries.firstOrNull()?.also { confirms.remove(it.key) }?.value } ?: return
+        runCatching { a.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        a.getSystemService(android.app.NotificationManager::class.java).cancel(3)
+    }
+
+    /** One quiet notification for every waiting confirmation: a tap opens the store, which shows them. */
+    private fun announce(c: Context) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val n = synchronized(this) { confirms.size }
+        if (n == 0) return
+        val nm = c.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("confirm", t("Kurulum onayı", "Install confirmation"), android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val pi = android.app.PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(3, androidx.core.app.NotificationCompat.Builder(c, "confirm").setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Punk Store").setContentText(t("$n uygulama kurulmaya hazır — onaylamak için dokun", "$n apps ready to install — tap to confirm"))
+            .setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(pi).build())
+    }
 }
 
 /** Bildirimdeki "Duraklat" / "İptal" düğmeleri. */

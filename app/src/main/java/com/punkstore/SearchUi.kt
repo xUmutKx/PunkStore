@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,11 +36,13 @@ private fun sourceFavicon(source: String) = when (source) {
     "CODEBERG" -> "codeberg.org"
     "OBTAINIUM" -> "obtainium.imranr.dev"
     "STEAM" -> "store.steampowered.com"
+    "APKCOMBO" -> "apkcombo.com"; "APKMIRROR" -> "apkmirror.com"; "APKMODY" -> "apkmody.mobi"; "AN1" -> "an1.com"; "MODYOLO" -> "modyolo.com"
+    "LITEAPKS" -> "liteapks.com"; "UPTODOWN" -> "uptodown.com"; "APKPURE" -> "apkpure.com"; "PDALIFE" -> "pdalife.com"; "TAPTAP" -> "taptap.io"
     else -> null
 }
 
 @Composable
-private fun SourceIcon(source: String, size: Int = 16) {
+internal fun SourceIcon(source: String, size: Int = 16) {
     val host = sourceFavicon(source)
     if (host != null) {
         AsyncImage("https://www.google.com/s2/favicons?domain=$host&sz=64", sourceName(source),
@@ -60,20 +63,20 @@ fun SourceTag(source: String, color: Color = Steam.dim) {
 }
 
 /**
- * A compact default source row with optional alternatives. The normal tap downloads the first
- * source that actually has an APK; opening the row is only needed to pick another provider.
+ * Every source of an app as a table, always open: on the left the source (Google Play, F-Droid, IzzyOnDroid and the other repositories,
+ * GitHub, Aptoide, the APK sites ...) with its version and size, a tap fetching that one; on the right, where the source keeps older
+ * files, the version picker (a tap on a version fetches that version). Below, the sites whose pages open in the store's browser.
  */
 @Composable
 fun SourcesRow(s: Store, a: AppItem) {
     if (a.source == "STEAM" || a.source == "LOCAL") return
     val ctx = LocalContext.current
-    var list by remember(a.pkg) { mutableStateOf(listOf(a)) }
+    var list by remember(a.pkg) { mutableStateOf(listOf(a).filter { it.hasDownloadableApk }) }
     var busy by remember(a.pkg) { mutableStateOf(true) }
-    var expanded by remember(a.pkg) { mutableStateOf(false) }
     LaunchedEffect(a.pkg) {
         try {
-            list = (listOf(a) + s.sourcesOf(a.pkg))
-                .distinctBy { "${it.source}:${it.apkUrl.ifBlank { it.pkg }}" }
+            list = (listOf(a) + s.sourcesOf(a.pkg)).filter { it.hasDownloadableApk }
+                .distinctBy { "${it.source}:${it.extra["repo"].orEmpty()}:${it.apkUrl.ifBlank { it.extra["ref"] ?: it.pkg }}" }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -82,59 +85,64 @@ fun SourcesRow(s: Store, a: AppItem) {
             busy = false
         }
     }
-    val available = list.filter { it.hasDownloadableApk }
-    val preferred = available.firstOrNull() ?: a
-    Row(
-        Modifier.fillMaxWidth().padding(top = 12.dp)
-            .clip(RoundedCornerShape(5.dp)).background(Steam.box)
-            .clickable(enabled = preferred.hasDownloadableApk) { s.getOrUpdate(preferred, ctx) }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SourceTag(preferred.source, Color.White)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            when {
-                busy -> t("Kaynaklar aranıyor…", "Checking sources…")
-                available.isEmpty() -> t("İndirilebilir kaynak yok", "No downloadable source")
-                available.size == 1 -> t("İndir", "Download")
-                else -> t("${available.size} indirme kaynağı", "${available.size} download sources")
-            },
-            Modifier.weight(1f), color = Steam.dim, fontSize = 12.sp, maxLines = 1,
-        )
-        if (available.isNotEmpty()) {
-            Text(listOf(preferred.versionName, sizeText(preferred.apkSize)).filter { it.isNotBlank() }.joinToString(" · "),
-                color = Steam.dim, fontSize = 11.sp, maxLines = 1)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(5.dp)).background(Steam.box)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(t("KAYNAK", "SOURCE"), Modifier.weight(1f), color = Steam.dim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(t("SÜRÜM", "VERSION"), Modifier.weight(.8f), color = Steam.dim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            available.map { it.source }.distinct().drop(1).take(4).forEach { SourceIcon(it, 14) }
-        }
-        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null,
-            Modifier.clickable { expanded = !expanded }.padding(start = 8.dp).size(18.dp), tint = Steam.dim)
-    }
-    if (expanded) {
-        Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            available.forEach { source ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Steam.card)
-                        .clickable { s.getOrUpdate(source, ctx) }.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SourceTag(source.source, Color.White)
-                    Spacer(Modifier.weight(1f))
-                    Text(listOf(source.versionName, sizeText(source.apkSize)).filter { it.isNotBlank() }.joinToString(" · "),
-                        color = Steam.dim, fontSize = 11.sp, maxLines = 1)
+        list.forEach { src -> SourceLine(s, src) }
+        if (busy) Text(t("Diğer kaynaklar aranıyor…", "Checking more sources…"), Modifier.padding(10.dp, 8.dp), color = Steam.dim, fontSize = 12.sp)
+        else if (list.isEmpty()) Text(t("İndirilebilir kaynak yok", "No downloadable source"), Modifier.padding(10.dp, 8.dp), color = Steam.dim, fontSize = 12.sp)
+        // the sites that need their own page (a check for people): opened in the store's browser, their APK comes back into the queue
+        val web = Mirrors.sites.filter { !it.direct && Mirrors.on(it.id) }
+        if (web.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            web.forEach { w ->
+                Row(Modifier.clip(RoundedCornerShape(4.dp)).background(Steam.card).clickable { Browser.open(w.search(a.name)) }.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SourceIcon(w.id, 14); Spacer(Modifier.width(5.dp)); Text(w.name, color = Steam.link, fontSize = 12.sp)
                 }
             }
-            WebStores.all.forEach { web ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { Browser.open(web.url(a)) }.padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AsyncImage("https://www.google.com/s2/favicons?domain=${web.host}&sz=64", web.name,
-                        Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)))
-                    Spacer(Modifier.width(6.dp))
-                    Text(web.name, color = Steam.link, fontSize = 12.sp)
+        }
+    }
+}
+
+/** One row of the sources table: the source (tap = its current file) | its versions (tap one = that file). */
+@Composable
+private fun SourceLine(s: Store, src: AppItem) {
+    val ctx = LocalContext.current
+    var versions by remember(src.source, src.pkg, src.extra["repo"], src.apkUrl) { mutableStateOf<List<AppItem>?>(null) }
+    var open by remember(src.source, src.pkg, src.apkUrl) { mutableStateOf(false) }
+    LaunchedEffect(src.source, src.pkg, src.extra["repo"], src.apkUrl) { versions = s.versionsOf(src) }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Steam.card))
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable { s.getOrUpdate(src, ctx) }.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SourceIcon(src.source)
+                Spacer(Modifier.width(6.dp))
+                Text(s.sourceLabel(src), color = Color.White, fontSize = 13.sp, maxLines = 1)
+                if (src.tags.contains("MOD")) Text(" MOD", color = Color(0xFFFFB74D), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(listOf(src.versionName.take(18), sizeText(src.apkSize)).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { t("İndir", "Get") },
+                color = Steam.dim, fontSize = 11.sp, maxLines = 1)
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(Steam.card))
+        Box(Modifier.weight(.8f).padding(horizontal = 6.dp)) {
+            val v = versions
+            when {
+                v == null -> Text("…", color = Steam.dim, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+                v.size <= 1 -> Text(src.versionName.ifBlank { t("yalnız güncel", "latest only") }, color = Steam.dim, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(6.dp))
+                else -> {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Steam.card).clickable { open = true }.padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("${v.size} sürüm", "${v.size} versions"), Modifier.weight(1f), color = Color.White, fontSize = 12.sp, maxLines = 1)
+                        Icon(Icons.Filled.ExpandMore, null, tint = Steam.dim, modifier = Modifier.size(16.dp))
+                    }
+                    androidx.compose.material3.DropdownMenu(open, { open = false }, Modifier.background(Steam.panel).heightIn(max = 360.dp)) {
+                        v.forEach { ver ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(listOf(ver.versionName, sizeText(ver.apkSize)).filter { it.isNotBlank() }.joinToString(" · "), color = Color.White, fontSize = 13.sp) },
+                                onClick = { open = false; s.getOrUpdate(ver, ctx) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -179,7 +187,7 @@ fun SteamFilterPanel(s: Store, res: List<AppItem>, onDismiss: () -> Unit) {
                 }
                 Block(t("Kaynağa göre daralt", "Narrow by source"), true) {
                     val counts = res.groupingBy { s.srcKey(it.source) }.eachCount()
-                    listOf("PLAY", "FDROID", "APTOIDE", "GITHUB", "OBTAINIUM", "STEAM").forEach { k ->
+                    listOf("PLAY", "FDROID", "APTOIDE", "GITHUB", "OBTAINIUM", "SITES", "STEAM").forEach { k ->
                         Tick(sourceName(k), k in f.sources, counts[k] ?: 0) { on -> f = f.copy(sources = if (on) f.sources + k else f.sources - k) }
                     }
                 }

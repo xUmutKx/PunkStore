@@ -29,7 +29,7 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() { if (running === this) running = null; super.onDestroy() }
+    override fun onDestroy() { if (running === this) { running = null; fgPkg = null }; super.onDestroy() }
     private fun halt() { runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }; stopSelf() }
 
     companion object {
@@ -59,36 +59,61 @@ class DownloadService : Service() {
 
         private fun action(c: Context, act: String, pkg: String) = PendingIntent.getBroadcast(c, (act + pkg).hashCode(), Intent(c, DlActionReceiver::class.java).setAction(act).putExtra("pkg", pkg), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         private val lastPct = mutableMapOf<String, Int>()
+        private val lastAt = mutableMapOf<String, Long>()
+        /** The app whose progress is shown in the service's own notification (one notification instead of two for the first download). */
+        @Volatile private var fgPkg: String? = null
+        private fun idFor(pkg: String) = if (fgPkg == pkg) 2 else pkg.hashCode()
 
-        /** Uygulama başına ilerleme bildirimi: yüzde, hız, kalan süre + Duraklat / İptal. */
+        /**
+         * Uygulama başına ilerleme bildirimi: yüzde, hız, kalan süre + Duraklat / İptal. At most about once a second and only when the
+         * number changed: every 120 ms it was posted again (with the icon), which the system throttles and which made the phone lag.
+         */
+        @Synchronized
         fun progress(c: Context, pkg: String, name: String, pct: Int, speed: Long = 0, eta: Long = -1) {
-            if (!canNotify(c) || lastPct[pkg] == pct && speed == 0L) return; lastPct[pkg] = pct
+            if (!canNotify(c)) return
+            val now = System.currentTimeMillis()
+            if (lastPct[pkg] == pct && now - (lastAt[pkg] ?: 0L) < 3000) return
+            if (now - (lastAt[pkg] ?: 0L) < 1000 && pct < 100 && lastPct.containsKey(pkg)) return
+            lastPct[pkg] = pct; lastAt[pkg] = now
+            if (fgPkg == null && running != null) fgPkg = pkg
             val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val txt = buildString { append("%$pct"); if (speed > 0) append("  ·  ${sizeText(speed)}/s"); if (eta >= 0) append("  ·  ${etaText(eta)}") }
-            c.getSystemService(NotificationManager::class.java).notify(pkg.hashCode(), NotificationCompat.Builder(c, "downloads")
+            c.getSystemService(NotificationManager::class.java).notify(idFor(pkg), NotificationCompat.Builder(c, "downloads")
                 .setSmallIcon(android.R.drawable.stat_sys_download).setLargeIcon(icons[pkg]).setContentTitle(name).setContentText(txt).setSubText("Punk Store")
                 .setProgress(100, pct.coerceIn(0, 100), false).setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setContentIntent(pi)
                 .addAction(0, t("Duraklat", "Pause"), action(c, "punk.PAUSE", pkg)).addAction(0, t("İptal", "Cancel"), action(c, "punk.CANCEL", pkg)).build())
         }
-        fun clear(c: Context, pkg: String) { lastPct.remove(pkg); c.getSystemService(NotificationManager::class.java).cancel(pkg.hashCode()) }
+        /** The service's notification goes back to the plain "downloads in progress" one (its app finished or stopped). */
+        private fun releaseFg(c: Context, pkg: String) {
+            if (fgPkg != pkg) return
+            fgPkg = null
+            running?.let { r -> runCatching { c.getSystemService(NotificationManager::class.java).notify(2, build(r, null, "Punk Store", t("İndirmeler sürüyor", "Downloads in progress"), -1)) } }
+        }
+        @Synchronized
+        fun clear(c: Context, pkg: String) { lastPct.remove(pkg); lastAt.remove(pkg); c.getSystemService(NotificationManager::class.java).cancel(pkg.hashCode()); releaseFg(c, pkg) }
         /** Doğrulama / kurulum aşaması: belirsiz ilerleme çubuklu bildirim */
+        @Synchronized
         fun installing(c: Context, pkg: String, name: String) {
-            if (!canNotify(c)) return; channel(c); lastPct.remove(pkg)
+            if (!canNotify(c)) return; channel(c); lastPct.remove(pkg); lastAt.remove(pkg)
             val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-            c.getSystemService(NotificationManager::class.java).notify(pkg.hashCode(), NotificationCompat.Builder(c, "downloads")
+            c.getSystemService(NotificationManager::class.java).notify(idFor(pkg), NotificationCompat.Builder(c, "downloads")
                 .setSmallIcon(android.R.drawable.stat_sys_download).setLargeIcon(icons[pkg]).setContentTitle(name).setSubText("Punk Store")
                 .setContentText(t("Kuruluyor…", "Installing…")).setProgress(0, 0, true).setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setContentIntent(pi).build())
         }
         /** Bitti (err == null) ya da hata bildirimi */
+        @Synchronized
         fun done(c: Context, pkg: String, name: String, err: String?, okText: String? = null) {
-            lastPct.remove(pkg)
+            lastPct.remove(pkg); lastAt.remove(pkg)
+            if (fgPkg == pkg) { c.getSystemService(NotificationManager::class.java).cancel(2); releaseFg(c, pkg) }
+            // while the store is on screen its own bar says it: no notification for every finished app
+            if (err == null && AppState.foreground) { c.getSystemService(NotificationManager::class.java).cancel(pkg.hashCode()); icons.remove(pkg); return }
             if (!canNotify(c)) return
             channel(c)
             val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             c.getSystemService(NotificationManager::class.java).notify(pkg.hashCode(), NotificationCompat.Builder(c, "downloads")
                 .setSmallIcon(if (err == null) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error).setLargeIcon(icons[pkg])
                 .setContentTitle(name).setSubText("Punk Store")
-                .setContentText(if (err == null) okText ?: t("Kuruldu ✓", "Installed ✓") else t("Hata: ", "Error: ") + err).setAutoCancel(true).setContentIntent(pi).build())
+                .setContentText(if (err == null) okText ?: t("Kuruldu ✓", "Installed ✓") else t("Hata: ", "Error: ") + err).setOnlyAlertOnce(true).setSilent(err == null).setTimeoutAfter(if (err == null) 60_000L else 0L).setAutoCancel(true).setContentIntent(pi).build())
             icons.remove(pkg)
         }
     }

@@ -29,7 +29,7 @@ enum class Forge(val host: String, val label: String, val prefix: String, val so
     CODEBERG("codeberg.org", "Codeberg", "cb:", "CODEBERG"),
 }
 
-fun isForgePkg(pkg: String) = pkg.startsWith("gh:") || pkg.startsWith("gl:") || pkg.startsWith("cb:") || pkg.startsWith("web:")
+fun isForgePkg(pkg: String) = pkg.startsWith("gh:") || pkg.startsWith("gl:") || pkg.startsWith("cb:") || pkg.startsWith("web:") || pkg.startsWith("m:")
 
 fun isForgeReleaseSource(source: String) = source in setOf("GITHUB", "GITLAB", "CODEBERG", "OBTAINIUM")
 
@@ -188,7 +188,7 @@ object ForgeRepo {
 
 private val DETAIL_W = Color.White
 
-private fun releaseApkAsset(release: ReleaseInfo): ReleaseAsset? {
+internal fun releaseApkAsset(release: ReleaseInfo): ReleaseAsset? {
     val apks = release.assets.filter {
         it.name.endsWith(".apk", true) || it.url.substringBefore('?').endsWith(".apk", true)
     }
@@ -200,7 +200,7 @@ private fun releaseApkAsset(release: ReleaseInfo): ReleaseAsset? {
         ?: apks.firstOrNull()
 }
 
-private fun releaseItem(base: AppItem, release: ReleaseInfo, asset: ReleaseAsset) = base.copy(
+internal fun releaseItem(base: AppItem, release: ReleaseInfo, asset: ReleaseAsset) = base.copy(
     versionName = release.tag,
     apkUrl = asset.url,
     apkSize = asset.size,

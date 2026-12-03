@@ -44,21 +44,36 @@ object PlayRepo {
         p["Platforms"] = android.os.Build.SUPPORTED_ABIS.joinToString(",")
     }
 
+    /** When the session server last failed: it is not asked again for a while (each retry made it answer "too many requests"). */
+    @Volatile private var dispenserFailAt = 0L
+    @Volatile private var dispenserFail: String? = null
+
+    /**
+     * An anonymous account from the session server. It answers with a web page instead of JSON when it is busy or limits the requests
+     * (HTTP 429, Cloudflare), and that page used to come out as "Unexpected JSON token at offset 0": now its status is checked first and a
+     * plain message is given, and it is not asked again for two minutes.
+     */
     private fun fetchDispenserToken(): Pair<String, String> {
-        var last: Throwable? = null
-        repeat(3) {
+        if (System.currentTimeMillis() - dispenserFailAt < 120_000L) throw IllegalStateException(dispenserFail ?: t("Google Play oturumu alınamadı", "Could not get a Google Play session"))
+        var last: String? = null
+        repeat(2) { n ->
             for (d in DISPENSERS) runCatching {
-                http.newCall(Request.Builder().url(d).header("User-Agent", UA).build()).execute().use { r ->
-                    val o = json.parseToJsonElement(r.body!!.string()).jsonObject
+                http.newCall(Request.Builder().url(d).header("User-Agent", UA).header("Accept", "application/json").build()).execute().use { r ->
+                    val body = r.body?.string().orEmpty().trim()
+                    if (!r.isSuccessful) error(if (r.code == 429) t("çok fazla istek (429), biraz sonra tekrar denenecek", "too many requests (429), will try again shortly") else "HTTP ${r.code}")
+                    if (!body.startsWith("{")) error(t("sunucu geçersiz yanıt verdi", "the server gave an invalid answer"))
+                    val o = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: error(t("sunucu geçersiz yanıt verdi", "the server gave an invalid answer"))
                     val e = o["email"]?.jsonPrimitive?.content
                     val a = o["auth"]?.jsonPrimitive?.content
-                    if (e != null && a != null) return e to a
-                    error(o["error"]?.jsonPrimitive?.content ?: "dispenser")
+                    if (!e.isNullOrBlank() && !a.isNullOrBlank()) { dispenserFailAt = 0L; return e to a }
+                    error(o["error"]?.jsonPrimitive?.content ?: t("hesap verilmedi", "no account given"))
                 }
-            }.onFailure { last = it }
-            Thread.sleep(600)
+            }.onFailure { last = DownloadQueue.friendly(it) }
+            if (n == 0) Thread.sleep(1500)
         }
-        throw IllegalStateException(t("Google Play oturumu alınamadı", "Could not get a Google Play session") + (last?.message?.let { ": $it" } ?: ""))
+        val msg = t("Google Play oturumu alınamadı", "Could not get a Google Play session") + (last?.let { ": $it" } ?: "")
+        dispenserFail = msg; dispenserFailAt = System.currentTimeMillis()
+        throw IllegalStateException(msg)
     }
 
     suspend fun session(c: Context): AuthData = withContext(Dispatchers.IO) {
@@ -145,6 +160,8 @@ object PlayRepo {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // a network failure is not a bad session: the session is thrown away (and a new one asked for) only when the request itself was refused
+            if (e is java.io.IOException && e.message.orEmpty().let { m -> !m.contains("401") && !m.contains("403") }) throw e
             reset(c)
             block(session(c))
         }

@@ -23,7 +23,15 @@ class MainActivity : ComponentActivity() {
     private val store by viewModels<Store>()
 
     private val notifPerm = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-    override fun onResume() { super.onResume(); store.onForeground() }
+    override fun onStart() { super.onStart(); AppState.foreground = true; AppState.activity = this }
+    override fun onStop() { AppState.foreground = false; if (AppState.activity === this) AppState.activity = null; super.onStop() }
+    override fun onResume() {
+        super.onResume()
+        AppState.foreground = true; AppState.activity = this
+        // an install confirmation Android could not show while the store was in the background
+        window.decorView.post { InstallBus.showNext(this) }
+        store.onForeground()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -162,6 +170,17 @@ fun Root(s: Store) {
         }
         }
         if (tab == Tab.SEARCH && s.design.steam && app == null && !achScreen && !steamAcc && !about && !login) saver.SaveableStateProvider("steamSearch") { SteamSearch(s, { openPkg = it }, { tab = prevTab }) }
+        val webCtx = androidx.compose.ui.platform.LocalContext.current
+        // an APK downloaded from a store's page in the store's browser: into the queue as an app of its own (its real package is read from the file)
+        LaunchedEffect(Unit) {
+            Browser.onApk = { u, name, size ->
+                val label = name.removeSuffix(".apk").removeSuffix(".APK").removeSuffix(".xapk").removeSuffix(".apks").replace('_', ' ')
+                s.getOrUpdate(AppItem("web:" + Integer.toHexString(u.hashCode()), label, summary = android.net.Uri.parse(u).host.orEmpty(), apkUrl = u, apkSize = if (size > 0) size else 0, source = "WEB", web = u), webCtx)
+                s.report(t("$label indiriliyor", "Downloading $label"))
+                Browser.url = null
+            }
+        }
+        Browser.url?.let { u -> Box(Modifier.fillMaxSize().zIndex(8f)) { WebScreen(u) { Browser.url = null } } }
         s.achToast?.let { a ->
             Row(Modifier.align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding().padding(12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(Steam.corner.dp)).background(Steam.row).border(1.dp, Steam.btn, androidx.compose.foundation.shape.RoundedCornerShape(Steam.corner.dp)).clickable { s.dismissToast(); achScreen = true }.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Icon(a.icon, null, tint = Steam.btn, modifier = Modifier.size(32.dp)); Spacer(Modifier.width(10.dp))
