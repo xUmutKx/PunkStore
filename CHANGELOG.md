@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.96
+## 0.97
 - Fix "not responding" during installs: update badges, the library (system/game/last-updated sorting) and the installed-apps screens no longer call the package manager on the UI thread (it is locked while Android installs, so the store froze until the install ended). That data is now read once in the background with the installed list.
 - "Not responding" freezes are now in the error log: a watchdog records what the UI thread is stuck on after 5 s, and Android 11+ ANR reports from earlier runs are added at start.
 - APKMirror lists its recent versions in the version picker.
+- In-app browser: a Dark Reader style userscript makes every site AMOLED black (light pages inverted, dark-grey panels turned pure black), hides and removes ads as they appear and blocks script pop-ups.
 - APKPure downloads directly inside the app (by package name, APK or XAPK) instead of opening its site.
 
 ## 0.95

@@ -39,6 +39,42 @@ object Browser {
         "a-ads.com", "bidvertiser.com", "zeropark.com", "admaven.com", "ad-maven.com", "galaksion.com", "richads.com", "pushame.com",
         "onesignal.com", "pushwoosh.com", "scorecardresearch.com", "quantserve.com", "moatads.com", "adform.net", "teads.tv", "media.net",
     )
+    /**
+     * Run in every page (like a userscript): AMOLED dark mode the way Dark Reader's filter mode does it (a light page is inverted, its
+     * pictures and videos inverted back, the background made pure black; a page that is already dark is left alone, only its background
+     * made black), ad boxes hidden and removed as they appear, and no pop-up windows or ad redirects opened by scripts.
+     */
+    val USERSCRIPT = """
+(function(){
+  if (window.__punk) return; window.__punk = 1;
+  try { window.open = function(){ return null; }; } catch(e) {}
+  var d = document, de = d.documentElement;
+  function lum(c){ var m = (c||'').match(/\d+(\.\d+)?/g); if (!m || m.length < 3) return -1; if (m.length > 3 && +m[3] === 0) return -1;
+    return (0.2126*m[0] + 0.7152*m[1] + 0.0722*m[2]) / 255; }
+  function bg(){ var l = -1; [d.body, de].forEach(function(e){ if (e && l < 0) l = lum(getComputedStyle(e).backgroundColor); }); return l < 0 ? 1 : l; }
+  var css = 'ins.adsbygoogle,[id^="google_ads"],[id^="div-gpt-ad"],[class*="adsbox"],[class*="ad-container"],[class*="ad-slot"],[class*="adsense"],' +
+    '[id*="banner-ad"],[class*="banner-ad"],iframe[src*="ads"],iframe[src*="doubleclick"],iframe[id*="google_ads"],[data-ad-slot],[aria-label="Advertisement"],' +
+    '.popup-overlay,[class*="interstitial"]{display:none!important}';
+  var light = bg() > 0.5;
+  if (light) css += 'html{filter:invert(1) hue-rotate(180deg)!important;background:#fff!important}' +
+    'img,video,picture,canvas,iframe,embed,object,svg image,[style*="background-image"]{filter:invert(1) hue-rotate(180deg)!important}' +
+    'html,body{background-color:#fff!important}';
+  else css += 'html,body{background:#000!important}';
+  var st = d.createElement('style'); st.id = '__punk_dark'; st.textContent = css; (d.head || de).appendChild(st);
+  function clean(root){ try { (root.querySelectorAll ? root : d).querySelectorAll('iframe').forEach(function(f){
+      var s = (f.src||'') + ' ' + (f.id||''); if (/ads|doubleclick|googlesyndication|adservice|popads|propeller|adsterra|exoclick/i.test(s)) f.remove(); }); } catch(e) {} }
+  // grey panels become pure black too: on a dark page every dark-grey background is set to black, on an inverted page every
+  // light-grey one to white (which the inversion turns into black)
+  function blacken(root){ try { var els = (root.querySelectorAll ? root : d).querySelectorAll('*'), n = Math.min(els.length, 4000);
+      for (var i = 0; i < n; i++) { var e = els[i], l = lum(getComputedStyle(e).backgroundColor); if (l < 0) continue;
+        if (!light && l < 0.3) e.style.setProperty('background-color', '#000', 'important');
+        else if (light && l > 0.7) e.style.setProperty('background-color', '#fff', 'important'); } } catch(e) {} }
+  blacken(d); clean(d);
+  try { new MutationObserver(function(ms){ ms.forEach(function(m){ m.addedNodes.forEach(function(n){ if (n.nodeType === 1) { clean(n); blacken(n); } }); }); })
+    .observe(de, {childList:true, subtree:true}); } catch(e) {}
+})();
+""".trimIndent()
+
     fun isAd(host: String?, path: String? = null): Boolean {
         val h = host?.lowercase() ?: return false
         return ADS.any { a -> if (a.contains('/')) (h + path.orEmpty()).contains(a) else h == a || h.endsWith(".$a") || (a.endsWith(".") && h.contains(a)) }
@@ -74,8 +110,8 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 // AMOLED black: no white flash while loading, pages drawn dark
                 setBackgroundColor(android.graphics.Color.BLACK)
-                if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = true
-                else if (android.os.Build.VERSION.SDK_INT >= 29) @Suppress("DEPRECATION") settings.setForceDark(android.webkit.WebSettings.FORCE_DARK_ON)
+                // pages are made dark by Browser.USERSCRIPT (AMOLED black, like Dark Reader); the system's grey darkening would fight it
+                if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = false
                 // no pop-up windows (the ad tabs these sites open on every tap)
                 settings.javaScriptCanOpenWindowsAutomatically = false; settings.setSupportMultipleWindows(false)
                 // Yaş doğrulamasını geç (VR / olgun içerik sayfaları giriş istemesin)
@@ -105,11 +141,9 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                     // ads are answered with nothing
                     override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
                         if (Browser.isAd(r.url.host, r.url.path)) android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0))) else null
-                    override fun onPageFinished(v: WebView, u: String?) {
-                        // the ad boxes that are left are hidden
-                        v.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='" +
-                            "ins.adsbygoogle,iframe[src*=\\'ads\\'],[id^=\\'google_ads\\'],[class*=\\'adsbox\\'],[class*=\\'ad-container\\'],[id*=\\'banner-ad\\']{display:none!important}';document.head&&document.head.appendChild(s);})()", null)
-                    }
+                    // the userscript goes in as soon as the page is drawn and again when it has loaded (it runs once per page)
+                    override fun onPageCommitVisible(v: WebView, u: String?) { v.evaluateJavascript(Browser.USERSCRIPT, null) }
+                    override fun onPageFinished(v: WebView, u: String?) { v.evaluateJavascript(Browser.USERSCRIPT, null) }
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onProgressChanged(v: WebView, p: Int) { progress = p }
