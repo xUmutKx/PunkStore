@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.92
+- Uptodown joins the sources table with its full list of old versions (up to ~40); the chosen version opens on its download page in the in-app browser (Uptodown requires a browser check) and the APK goes into the queue.
+
 ## 0.91
 - Never freeze on install: downloads and installs run outside the download slot, install confirmations are queued and shown when the app comes back, and a stuck confirmation ends with an error after 30 minutes.
 - App page shows an always-open source table: source on the left (Google Play, F-Droid, IzzyOnDroid, GitHub/GitLab, APK sites), a direct version picker on the right.

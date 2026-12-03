@@ -12,6 +12,11 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -39,7 +44,7 @@ object Mirrors {
         Site("AN1", "AN1", 0xFF7CB342, true, true) { "https://an1.com/index.php?do=search&subaction=search&story=" + enc(it) },
         Site("MODYOLO", "MODYOLO", 0xFFE91E63, true, true) { "https://modyolo.com/?s=" + enc(it) },
         Site("LITEAPKS", "LiteAPKs", 0xFF00ACC1, true, true) { "https://liteapks.com/?s=" + enc(it) },
-        Site("UPTODOWN", "Uptodown", 0xFF1F8BEF, false, false) { "https://en.uptodown.com/android/search/" + enc(it).replace("+", "%20") },
+        Site("UPTODOWN", "Uptodown", 0xFF1F8BEF, false, true) { "https://en.uptodown.com/android/search/" + enc(it).replace("+", "%20") },
         Site("APKPURE", "APKPure", 0xFF24CD77, false, false) { "https://apkpure.com/search?q=" + enc(it) },
         Site("PDALIFE", "PDALIFE", 0xFFE53935, true, false) { "https://pdalife.com/search/" + enc(it).replace("+", "%20") + "/" },
         Site("TAPTAP", "TapTap", 0xFF14D9C5, false, false) { "https://www.taptap.io/search/" + enc(it).replace("+", "%20") },
@@ -108,6 +113,7 @@ object Mirrors {
                 "AN1" -> an1Search(q)
                 "MODYOLO" -> yoloSearch(q)
                 "LITEAPKS" -> liteSearch(q)
+                "UPTODOWN" -> utdSearch(q)
                 else -> emptyList()
             }
         }.getOrDefault(emptyList())
@@ -205,6 +211,26 @@ object Mirrors {
     }
 
     /**
+     * Uptodown has no search page without a browser, but every app lives at "<name>.en.uptodown.com/android": the name is tried as it is
+     * written and without spaces. Its page gives the app's number, which lists every old version.
+     */
+    private fun utdSearch(q: String): List<AppItem> {
+        val words = q.lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty() || PKG.matches(q.trim())) return emptyList()
+        return listOf(words.joinToString("-"), words.joinToString("")).distinct().firstNotNullOfOrNull { slug ->
+            runCatching {
+                val u = "https://$slug.en.uptodown.com/android"
+                val d = page(u)
+                val code = d.selectFirst("[data-code]")?.attr("data-code")?.takeIf { it.isNotBlank() } ?: return@runCatching null
+                val name = d.txt("h1#detail-app-name").ifBlank { d.txt("h1") }.ifBlank { return@runCatching null }
+                // the page names no package (its Play link can be another edition): the real one is read from the APK
+                item("UPTODOWN", "$slug|$code", name, null, d.img("#detail-app-icon img, img#detail-app-icon, .detail img"), version = d.txt(".version").trim(),
+                    dev = d.txt(".author a, .author"), web = u)
+            }.getOrNull()
+        }?.let(::listOf).orEmpty()
+    }
+
+    /**
      * The entries of the direct sites for an app already known by [name] and [pkg] (for its page): APKCombo by its package name, the
      * others by name (only results whose name starts with it). Each site gets 12 seconds.
      */
@@ -232,6 +258,17 @@ object Mirrors {
         val ref = a.extra["ref"] ?: return@withContext emptyList()
         runCatching {
             when (a.source) {
+                "UPTODOWN" -> {
+                    val slug = ref.substringBefore('|'); val code = ref.substringAfter('|', "")
+                    (1..4).flatMap { n ->
+                        val o = runCatching { Json.parseToJsonElement(text("https://$slug.en.uptodown.com/android/apps/$code/versions/$n")).jsonObject }.getOrNull()
+                        o?.get("data")?.jsonArray.orEmpty().mapNotNull { e ->
+                            val v = e.jsonObject; val id = v["fileID"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                            a.copy(versionName = v["version"]?.jsonPrimitive?.contentOrNull.orEmpty(), versionCode = 0, apkSize = 0, apkUrl = "",
+                                extra = a.extra + ("ver" to id))
+                        }.also { if (it.isEmpty()) return@flatMap it }
+                    }.distinctBy { it.extra["ver"] }
+                }
                 "APKCOMBO" -> {
                     val d = page("https://apkcombo.com/$ref/download/apk")
                     val latest = d.selectFirst("#download-button")
@@ -298,6 +335,9 @@ object Mirrors {
         val pageUrl = a.web.ifBlank { site(a.source)?.search?.invoke(a.name).orEmpty() }
         try {
             when (a.source) {
+                // Uptodown puts a browser check in front of every download: its page for that version opens in the store's browser
+                "UPTODOWN" -> throw BrowserNeeded("https://${ref.substringBefore('|')}.en.uptodown.com/android/download" + (if (ver.isNotBlank()) "/$ver" else ""),
+                    t("Uptodown doğrulama istiyor; sayfası açılıyor", "Uptodown asks for a check; opening its page"))
                 "APKCOMBO" -> {
                     val u = "https://apkcombo.com/$ref/" + (if (ver.startsWith("old-versions/")) "$ver/" else "download/apk")
                     val d = page(u)
