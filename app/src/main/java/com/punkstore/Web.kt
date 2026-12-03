@@ -27,6 +27,21 @@ object Browser {
     fun open(u: String) { val x = u.trim(); if (x.startsWith("http://") || x.startsWith("https://")) url = x }
     /** An APK a page started to download (Uptodown, APKPure, APKMirror ... after their check): handed to the download queue and installed. */
     var onApk: ((url: String, name: String, size: Long) -> Unit)? = null
+
+    /** Ad and pop-up hosts the store's browser never loads (the APK sites are full of them). */
+    private val ADS = listOf(
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.", "googletagservices.com", "google-analytics.com",
+        "googletagmanager.com", "amazon-adsystem.com", "adnxs.com", "criteo.com", "criteo.net", "taboola.com", "outbrain.com", "popads.net",
+        "popcash.net", "propellerads.com", "adsterra.com", "exoclick.com", "juicyads.com", "hilltopads.net", "onclickads.net", "adcash.com",
+        "mgid.com", "revcontent.com", "pubmatic.com", "rubiconproject.com", "openx.net", "smartadserver.com", "yandex.ru/ads", "an.yandex.ru",
+        "adskeeper.com", "clickadu.com", "monetag.com", "highperformanceformat.com", "profitablegatecpm.com", "effectivegatecpm.com",
+        "a-ads.com", "bidvertiser.com", "zeropark.com", "admaven.com", "ad-maven.com", "galaksion.com", "richads.com", "pushame.com",
+        "onesignal.com", "pushwoosh.com", "scorecardresearch.com", "quantserve.com", "moatads.com", "adform.net", "teads.tv", "media.net",
+    )
+    fun isAd(host: String?, path: String? = null): Boolean {
+        val h = host?.lowercase() ?: return false
+        return ADS.any { a -> if (a.contains('/')) (h + path.orEmpty()).contains(a) else h == a || h.endsWith(".$a") || (a.endsWith(".") && h.contains(a)) }
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -48,6 +63,12 @@ fun WebScreen(url: String, onClose: () -> Unit) {
         AndroidView<WebView>(factory = { c ->
             WebView(c).apply {
                 settings.javaScriptEnabled = true; settings.domStorageEnabled = true
+                // AMOLED black: no white flash while loading, pages drawn dark
+                setBackgroundColor(android.graphics.Color.BLACK)
+                if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = true
+                else if (android.os.Build.VERSION.SDK_INT >= 29) @Suppress("DEPRECATION") settings.setForceDark(android.webkit.WebSettings.FORCE_DARK_ON)
+                // no pop-up windows (the ad tabs these sites open on every tap)
+                settings.javaScriptCanOpenWindowsAutomatically = false; settings.setSupportMultipleWindows(false)
                 // Yaş doğrulamasını geç (VR / olgun içerik sayfaları giriş istemesin)
                 CookieManager.getInstance().apply {
                     setAcceptCookie(true)
@@ -61,7 +82,17 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                     if (mime == "application/vnd.android.package-archive" || Regex("\\.(apk|xapk|apks|apkm)$", RegexOption.IGNORE_CASE).containsMatchIn(name)) Browser.onApk?.invoke(u, name, len)
                     else runCatching { c.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
-                webViewClient = object : WebViewClient() { override fun shouldOverrideUrlLoading(v: WebView, r: android.webkit.WebResourceRequest) = !r.url.scheme.orEmpty().startsWith("http") }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, r: android.webkit.WebResourceRequest) = !r.url.scheme.orEmpty().startsWith("http") || Browser.isAd(r.url.host, r.url.path)
+                    // ads are answered with nothing
+                    override fun shouldInterceptRequest(v: WebView, r: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
+                        if (Browser.isAd(r.url.host, r.url.path)) android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0))) else null
+                    override fun onPageFinished(v: WebView, u: String?) {
+                        // dark page where the site has none of its own, and the ad boxes that are left hidden
+                        v.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='html,body{background:#000!important;color:#ddd!important}" +
+                            "ins.adsbygoogle,iframe[src*=\\'ads\\'],[id^=\\'google_ads\\'],[class*=\\'adsbox\\'],[class*=\\'ad-container\\'],[id*=\\'banner-ad\\']{display:none!important}';document.head&&document.head.appendChild(s);})()", null)
+                    }
+                }
                 webChromeClient = object : WebChromeClient() {
                     override fun onProgressChanged(v: WebView, p: Int) { progress = p }
                     override fun onReceivedTitle(v: WebView, tt: String?) { if (!tt.isNullOrBlank()) title = tt }

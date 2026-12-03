@@ -993,7 +993,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     suspend fun searchAptoide(q: String): List<AppItem> = runCatching { AptoideRepo.search(q) }.getOrDefault(emptyList()).also { l -> if (l.isNotEmpty()) aptoideMap = aptoideMap + l.associateBy { it.pkg } }
 
     /** Every known direct-APK result for this package, then exact package lookups on Play and Aptoide. */
-    suspend fun sourcesOf(pkg: String): List<AppItem> = kotlinx.coroutines.coroutineScope {
+    suspend fun sourcesOf(pkg: String, part: (List<AppItem>) -> Unit = {}): List<AppItem> = kotlinx.coroutines.coroutineScope {
         ensureGithubSourcesLoaded()
         val ctx = getApplication<Application>()
         // a GitHub / web entry whose APK was already read knows its real package: the stores are asked for that one
@@ -1003,11 +1003,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         val known = (fdroid.filter { it.pkg == key } + more.filter { it.pkg == key } + listOfNotNull(playMap[key], aptoideMap[key], foundMap[pkg]) +
             ghMap.values.filter { it.pkg == pkg || it.pkg == key || ghReal(it.pkg) == key })
         val storeable = real != null && !key.startsWith("steam:")
-        val play = if (storeable && known.none { it.source == "PLAY" }) async { runCatching { PlayRepo.detail(ctx, key) }.getOrNull() } else null
-        val apt = if (storeable && known.none { it.source == "APTOIDE" }) async { runCatching { AptoideRepo.byPackage(key) }.getOrNull()?.also { aptoideMap = aptoideMap + (it.pkg to it) } } else null
+        // each source is handed to [part] (on the caller's thread) as soon as it is found, so the page fills in while the slow ones answer
+        fun give(l: List<AppItem>) { if (l.isNotEmpty()) launch { part(l) } }
+        give(known)
+        val play = if (storeable && known.none { it.source == "PLAY" }) async { runCatching { PlayRepo.detail(ctx, key) }.getOrNull()?.also { give(listOf(it)) } } else null
+        val apt = if (storeable && known.none { it.source == "APTOIDE" }) async { runCatching { AptoideRepo.byPackage(key) }.getOrNull()?.also { aptoideMap = aptoideMap + (it.pkg to it); give(listOf(it)) } } else null
         // the APK sites: APKCombo by package name, the others by the app's name
         val name = (self ?: known.firstOrNull())?.name.orEmpty()
-        val sites = if (name.isNotBlank() && !pkg.startsWith("steam:")) async { runCatching { Mirrors.findFor(name, real) }.getOrDefault(emptyList()).also(::keepFound) } else null
+        val sites = if (name.isNotBlank() && !pkg.startsWith("steam:")) async { runCatching { Mirrors.findFor(name, real) { l -> keepFound(l); give(l) } }.getOrDefault(emptyList()).also(::keepFound) } else null
         (known + listOfNotNull(play?.await(), apt?.await()) + sites?.await().orEmpty())
             .filter { it.hasDownloadableApk }
             .distinctBy { "${it.source}:${it.extra["repo"].orEmpty()}:${it.apkUrl.ifBlank { it.extra["ref"] ?: it.pkg }}" }

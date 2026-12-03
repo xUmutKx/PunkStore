@@ -234,7 +234,7 @@ object Mirrors {
      * The entries of the direct sites for an app already known by [name] and [pkg] (for its page): APKCombo by its package name, the
      * others by name (only results whose name starts with it). Each site gets 12 seconds.
      */
-    suspend fun findFor(name: String, pkg: String?): List<AppItem> = coroutineScope {
+    suspend fun findFor(name: String, pkg: String?, each: (List<AppItem>) -> Unit = {}): List<AppItem> = coroutineScope {
         val base = name.substringBefore(':').substringBefore(" - ").substringBefore(" (").trim()
         if (base.length < 2) return@coroutineScope emptyList()
         fun same(a: AppItem) = a.name.lowercase().let { n -> n == base.lowercase() || n.startsWith(base.lowercase() + " ") || n.startsWith(base.lowercase() + " (") || n.startsWith(base.lowercase() + ":") }
@@ -246,7 +246,7 @@ object Mirrors {
                         s.id == "APKMIRROR" && pkg != null -> search(s.id, pkg).filter(::same).take(1)
                         else -> search(s.id, base).filter(::same).take(1)
                     }
-                }.orEmpty()
+                }.orEmpty().also(each)
             }
         }.awaitAll().flatten()
     }

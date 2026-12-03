@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.93
+- App page sources are one closed row again: chosen source | chosen version | get. A tap on the source lists every source under it (browser-only sites included), a tap on the version lists that source's versions.
+- Sources appear as soon as each one is found instead of after all of them; no "Checking more sources" line.
+- In the open source list every source has its own version picker beside it; the sites that need a browser are rows of the same list.
+- The in-app browser is AMOLED black (no white screen while loading), blocks ad and pop-up hosts and hides leftover ad boxes.
+
 ## 0.92
 - Uptodown joins the sources table with its full list of old versions (up to ~40); the chosen version opens on its download page in the in-app browser (Uptodown requires a browser check) and the APK goes into the queue.
 
