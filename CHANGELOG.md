@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.96
+- Fix "not responding" during installs: update badges, the library (system/game/last-updated sorting) and the installed-apps screens no longer call the package manager on the UI thread (it is locked while Android installs, so the store froze until the install ended). That data is now read once in the background with the installed list.
+- "Not responding" freezes are now in the error log: a watchdog records what the UI thread is stuck on after 5 s, and Android 11+ ANR reports from earlier runs are added at start.
+- APKMirror lists its recent versions in the version picker.
+- APKPure downloads directly inside the app (by package name, APK or XAPK) instead of opening its site.
+
 ## 0.95
 - In-app browser: shows as plain Chrome to the sites' checks (no WebView mark, third-party cookies on), a loading screen while a page starts, and a clear message with Retry / Open in browser when a site is down instead of a black, frozen screen. An "open in browser" button is always in the top bar.
 - The forced black page colours are gone (they hid some pages); pages are still darkened by the system and ad boxes stay hidden.

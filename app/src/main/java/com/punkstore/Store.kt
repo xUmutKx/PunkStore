@@ -647,6 +647,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     val busy = mutableStateMapOf<String, Float>()
     val installed = mutableStateMapOf<String, Long>()
     private val installedVersionNames = mutableStateMapOf<String, String>()
+    /** Read with the installed list (on a background thread), so screens never ask the package manager themselves: while an install runs
+     *  the package manager is locked, and a call from the UI thread waits for it (the store froze and Android showed "not responding"). */
+    class InstMeta(val system: Boolean, val game: Boolean, val lastUpdate: Long)
+    var installedMeta by mutableStateOf<Map<String, InstMeta>>(emptyMap()); private set
     private var installedRefreshPending = false
     val dl = DownloadQueue(this)
     var localApps by mutableStateOf<List<AppItem>>(emptyList()); private set
@@ -846,6 +850,15 @@ class Store(app: Application) : AndroidViewModel(app) {
                     installed.putAll(codes)
                     installedVersionNames.keys.retainAll(names.keys)
                     installedVersionNames.putAll(names)
+                    installedMeta = now.associate { pi ->
+                        val ai = pi.applicationInfo
+                        pi.packageName to InstMeta(
+                            system = ai != null && (ai.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 ||
+                                listOf("/system", "/product", "/vendor", "/system_ext", "/apex", "/odm").any { ai.sourceDir.orEmpty().startsWith(it) }),
+                            game = ai?.category == android.content.pm.ApplicationInfo.CATEGORY_GAME,
+                            lastUpdate = pi.lastUpdateTime,
+                        )
+                    }
                     val off = now.filter { !it.applicationInfo.enabled }.map { it.packageName }
                     if (off.toSet() != disabledPkgs.toSet()) { disabledPkgs.clear(); disabledPkgs.addAll(off) }
                     installedSnapshotAt = System.currentTimeMillis()
@@ -889,14 +902,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun hasUpdate(a: AppItem): Boolean {
         if (a.pkg in ignored || ghReal(a.pkg) in ignored) return false
         if (!updateDisabled && isDisabled(a)) return false
-        val current = installed[a.pkg]?.let { it to installedVersionNames[a.pkg].orEmpty() } ?: runCatching {
-            val info = getApplication<Application>().packageManager.getPackageInfo(
-                a.pkg,
-                android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
-                    android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
-            )
-            info.longVersionCode to info.versionName.orEmpty()
-        }.getOrNull()
+        // only the installed list read in the background: never the package manager from here (this runs for every row on screen)
+        val current = installed[a.pkg]?.let { it to installedVersionNames[a.pkg].orEmpty() }
         val namedUpdate = current?.let { (code, installedName) ->
             hasCatalogUpdate(code, installedName, a.versionCode, a.versionName)
         } == true
@@ -907,16 +914,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (a.source != "GITHUB" && a.source != "GITLAB" && a.source != "CODEBERG" && a.source != "OBTAINIUM") return false
         val real = ghReal(a.pkg)
         if (isForgePkg(real) || real == getApplication<Application>().packageName || !installed.containsKey(real)) return false
-        return runCatching {
-            Updater.isNewer(
-                a.versionName,
-                getApplication<Application>().packageManager.getPackageInfo(
-                    real,
-                    android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
-                        android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
-                ).versionName.orEmpty()
-            )
-        }.getOrDefault(false)
+        return runCatching { Updater.isNewer(a.versionName, installedVersionNames[real].orEmpty()) }.getOrDefault(false)
     }
     fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg] ?: foundMap[pkg]
 

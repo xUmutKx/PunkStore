@@ -363,12 +363,10 @@ fun SteamUpdates(s: Store, onOpen: (String) -> Unit, onNav: (String) -> Unit = {
             }
         }
         if (ign.isNotEmpty()) { item { H(t("Yoksayılan güncellemeler", "Ignored updates")) }; items(ign, key = { "i" + it.pkg }) { a -> Column { AppRow(s, a, onOpen); Text(t("Yoksaymayı kaldır", "Stop ignoring"), Modifier.padding(start = 16.dp, bottom = 4.dp).clickable { s.toggleIgnore(a) }, color = Steam.link, fontSize = 11.sp) } } }
-        val pm = ctx.packageManager
-        fun isSys(p: String) = runCatching { val ai = pm.getApplicationInfo(p, 0)
-            ai.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 ||
-                listOf("/system", "/product", "/vendor", "/system_ext", "/apex", "/odm").any { ai.sourceDir.startsWith(it) } }.getOrDefault(false)
-        fun isGame(a: AppItem) = a.categories.any { it.contains("Game", true) } || runCatching { pm.getApplicationInfo(a.pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_GAME }.getOrDefault(false)
-        val inst = s.libApps.filter { s.isInstalled(it) && (s.showSystem || !isSys(it.pkg)) }.filter { a -> when (instFilter) { 1 -> isGame(a); 2 -> (s.launches[a.pkg] ?: 0) > 0 || (s.lastPlayed[a.pkg] ?: 0L) > 0; else -> true } }.sortedByDescending { runCatching { pm.getPackageInfo(it.pkg, 0).lastUpdateTime }.getOrDefault(0L) }
+        val meta = s.installedMeta
+        fun isSys(p: String) = meta[p]?.system ?: false
+        fun isGame(a: AppItem) = a.categories.any { it.contains("Game", true) } || meta[a.pkg]?.game == true
+        val inst = s.libApps.filter { s.isInstalled(it) && (s.showSystem || !isSys(it.pkg)) }.filter { a -> when (instFilter) { 1 -> isGame(a); 2 -> (s.launches[a.pkg] ?: 0) > 0 || (s.lastPlayed[a.pkg] ?: 0L) > 0; else -> true } }.sortedByDescending { meta[it.pkg]?.lastUpdate ?: 0L }
         run {
             item {
                 Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

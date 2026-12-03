@@ -37,6 +37,8 @@ object CrashLog {
     fun install(context: Context) {
         val current = Thread.getDefaultUncaughtExceptionHandler()
         if (current is LoggingHandler) return
+        watchMainThread(context.applicationContext)
+        recordPastAnrs(context.applicationContext)
         Thread.setDefaultUncaughtExceptionHandler(LoggingHandler(context.applicationContext, current))
     }
 
@@ -50,6 +52,49 @@ object CrashLog {
                 if (file.length() > MAX_BYTES) file.writeText(file.readText().takeLast((MAX_BYTES / 2).toInt()))
             }.onFailure { Log.e("PunkStoreCrashLog", "Could not write crash log", it) }
         }
+    }
+
+    /** A thread of its own pings the UI thread; when the UI thread does not answer for 5 seconds, what it is stuck on is written down
+     *  (Android's "not responding" never reaches an uncaught-exception handler, so it was missing from this log). */
+    private fun watchMainThread(c: Context) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread({
+            var reported = false
+            while (true) {
+                val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+                main.post { answered.set(true) }
+                runCatching { Thread.sleep(5000) }
+                if (!answered.get()) {
+                    if (!reported) {
+                        reported = true
+                        val e = Throwable("UI thread blocked for 5+ s").apply { stackTrace = android.os.Looper.getMainLooper().thread.stackTrace }
+                        record(c, "ANR (not responding)", e)
+                    }
+                } else reported = false
+            }
+        }, "anr-watch").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** Android 11+: the "not responding" kills of earlier runs, with the system's own trace, added once each. */
+    private fun recordPastAnrs(c: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        Thread {
+            runCatching {
+                val am = c.getSystemService(android.app.ActivityManager::class.java)
+                val prefs = c.getSharedPreferences("crashlog", Context.MODE_PRIVATE)
+                val seen = prefs.getLong("anrSeen", 0L)
+                val anrs = am.getHistoricalProcessExitReasons(c.packageName, 0, 10)
+                    .filter { it.reason == android.app.ApplicationExitInfo.REASON_ANR && it.timestamp > seen }
+                anrs.sortedBy { it.timestamp }.forEach { x ->
+                    val trace = runCatching { x.traceInputStream?.bufferedReader()?.use { r -> r.readText() } }.getOrNull().orEmpty()
+                    // the system trace is long: the UI thread's part is what matters
+                    val mainPart = trace.substringAfter("\"main\"", "").substringBefore("\n\n").take(6000)
+                    val entry = "\n${java.time.Instant.ofEpochMilli(x.timestamp)} · ANR (system)\n${x.description.orEmpty()}\n\"main\"$mainPart\n"
+                    synchronized(lock) { runCatching { File(c.filesDir, FILE_NAME).appendText(entry) } }
+                }
+                anrs.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("anrSeen", it).apply() }
+            }
+        }.start()
     }
 
     fun read(context: Context): String = synchronized(lock) {
