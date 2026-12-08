@@ -88,7 +88,13 @@ class DownloadQueue(private val s: Store) {
         tasks[t.pkg] = t
         if (t.active) s.busy[t.pkg] = if (t.state == DlState.INSTALLING || t.state == DlState.VERIFYING) -1f else t.progress else s.busy.remove(t.pkg)
     }
-    private fun upd(pkg: String, f: (DlTask) -> DlTask) { if (synchronized(cancelled) { pkg in cancelled }) return; tasks[pkg]?.let { put(f(it)) } }
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /** [tasks] and the store's busy map are Compose state read by the UI: they are only changed on the UI thread. Progress comes from two
+     *  downloads' IO threads at once, and writing the maps from there crashed the store during queued updates (issue #6). */
+    private fun upd(pkg: String, f: (DlTask) -> DlTask) {
+        val go = { if (!synchronized(cancelled) { pkg in cancelled }) tasks[pkg]?.let { put(f(it)) } }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) go() else main.post { runCatching { go() } }
+    }
 
     /** Kuyruğa al (zaten sürüyorsa bir şey yapmaz; duraklatılmış / hatalıysa devam ettirir). */
     fun enqueue(a: AppItem, save: Boolean = false) {
@@ -217,6 +223,14 @@ class DownloadQueue(private val s: Store) {
         // an XAPK / APKS / APKM bundle (APKCombo, APKMirror, the mod sites): its APKs are taken out, only those this phone needs
         val apks = withContext(Dispatchers.IO) { if (out.size == 1) Bundles.expand(ctx, out[0], dir) ?: out else out }
         check(abiOk(apks)) { noAbi() }
+        // a site that answered with a web page, or a file cut short, made Android say "There was a problem parsing the package":
+        // it is caught here, the bad file is removed (the next try fetches it again) and the reason is told
+        withContext(Dispatchers.IO) {
+            apks.firstOrNull { !apkOk(it) }?.let { bad ->
+                dir.deleteRecursively()
+                error(t("İndirilen dosya geçerli bir APK değil (${bad.name}); tekrar deneyin", "The downloaded file is not a valid APK (${bad.name}); try again"))
+            }
+        }
         return finish(a, apks, dir)
     }
 
@@ -337,6 +351,11 @@ class DownloadQueue(private val s: Store) {
 
         fun noAbi(): String = t("Bu uygulamanın cihazının işlemcisi (${android.os.Build.SUPPORTED_ABIS.firstOrNull()}) için derlemesi yok", "This app has no build for your device's CPU (${android.os.Build.SUPPORTED_ABIS.firstOrNull()})")
 
+        /** A readable APK: a zip with a manifest inside (what the package installer needs to parse it). */
+        fun apkOk(f: File): Boolean = f.isFile && f.length() > 0 && runCatching {
+            java.util.zip.ZipFile(f).use { z -> z.getEntry("AndroidManifest.xml") != null }
+        }.getOrDefault(false)
+
         /** APK'ların içindeki lib/<abi> klasörlerine bakar; yerel kütüphane var ama cihaz ABI'si yoksa false. */
         fun abiOk(files: List<File>): Boolean {
             val found = mutableSetOf<String>()
@@ -356,6 +375,8 @@ class DownloadQueue(private val s: Store) {
             // only the phone's own processor: a 64-bit phone also lists the 32-bit one, and both libraries came down (twice the size for apps with native code)
             val offered = packed.mapNotNull { abiRe.find(it.file.name)?.value?.lowercase() }.toSet()
             val bestAbi = abis.firstOrNull { it in offered }
+            // only other processors' libraries (a 32-bit-only app on a 64-bit-only phone): installing the base alone gives a broken app
+            check(offered.isEmpty() || bestAbi != null) { noAbi() }
             val l = packed.filter { p -> val m = abiRe.find(p.file.name)?.value?.lowercase(); m == null || m == bestAbi }
                 .let { ps -> val kept = lean(ctx, ps.map { it.file }).toSet(); ps.filter { it.file in kept } }
             check(l.isNotEmpty()) { t("İndirilebilir dosya yok (ücretli ya da bölgeye kapalı olabilir)", "Nothing to download (may be paid or region-locked)") }
@@ -456,7 +477,10 @@ class DownloadQueue(private val s: Store) {
                 call.execute().use { r ->
                     when {
                         r.code == 416 -> { part.delete(); throw IOException("HTTP 416") }
-                        r.code == 206 -> {}
+                        // the server must continue exactly where the part file ends, else the pieces do not fit and the APK is broken
+                        r.code == 206 -> if (r.header("Content-Range")?.let { Regex("bytes\\s+(\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() } != have) {
+                            part.delete(); throw IOException("HTTP 206 range mismatch")
+                        }
                         r.isSuccessful -> have = 0 // sunucu devam etmeyi desteklemiyor: baştan
                         r.code == 429 || r.code >= 500 -> throw IOException("HTTP ${r.code}")
                         else -> error(t("İndirilemedi: HTTP ${r.code}", "Download failed: HTTP ${r.code}"))
