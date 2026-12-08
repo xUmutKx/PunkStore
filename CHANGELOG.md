@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.99
+## 1.0
 - Crash and "not responding" reports: when the store crashes or freezes, a "Send bug report" screen opens at once (in a process of its own, so it shows even while the store is dying or stuck). It opens the GitHub new-issue page with the device, version and log filled in, or shares / copies the report. A crash in the background, or a freeze Android ended, shows it on the next start.
 - Fix crashes while several updates download at once (#6): download progress from the two download threads changed the UI's state directly; it now goes through the UI thread.
 - Fix "There was a problem parsing the package" (#6): a resumed download is only continued when the server continues at the right byte; a file that is not a valid APK (a web page, a cut file) is removed and reported instead of being installed; apps and bundles that only carry another processor's libraries (32-bit only on a 64-bit-only phone) are reported instead of installed without them.
