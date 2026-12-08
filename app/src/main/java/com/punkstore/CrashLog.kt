@@ -39,12 +39,27 @@ object CrashLog {
         if (current is LoggingHandler) return
         watchMainThread(context.applicationContext)
         recordPastAnrs(context.applicationContext)
+        // a report whose screen could not open (the crash came while the store was in the background) opens now
+        CrashReportActivity.showPending(context.applicationContext)
         Thread.setDefaultUncaughtExceptionHandler(LoggingHandler(context.applicationContext, current))
     }
 
     fun record(context: Context, label: String, error: Throwable) {
         val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
         val entry = "\n${java.time.Instant.now()} · $label\n$trace\n"
+        write(context, entry)
+    }
+
+    /** A crash or a freeze: written down and the "Send bug report" screen opens at once (in a process of its own, so it shows even while
+     *  this one is dying or its UI thread is stuck). */
+    fun report(context: Context, label: String, error: Throwable) {
+        val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
+        val entry = "\n${java.time.Instant.now()} · $label\n$trace\n"
+        write(context, entry)
+        CrashReportActivity.show(context, label, entry)
+    }
+
+    private fun write(context: Context, entry: String) {
         synchronized(lock) {
             runCatching {
                 val file = File(context.filesDir, FILE_NAME)
@@ -68,7 +83,8 @@ object CrashLog {
                     if (!reported) {
                         reported = true
                         val e = Throwable("UI thread blocked for 5+ s").apply { stackTrace = android.os.Looper.getMainLooper().thread.stackTrace }
-                        record(c, "ANR (not responding)", e)
+                        // the bug report screen opens only while the store is on screen (a freeze in the background bothers nobody)
+                        if (AppState.foreground) report(c, "ANR (not responding)", e) else record(c, "ANR (not responding)", e)
                     }
                 } else reported = false
             }
@@ -93,6 +109,10 @@ object CrashLog {
                     synchronized(lock) { runCatching { File(c.filesDir, FILE_NAME).appendText(entry) } }
                 }
                 anrs.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("anrSeen", it).apply() }
+                // a freeze Android ended the store for last time: the bug report screen opens now with what the system recorded
+                if (anrs.isNotEmpty()) CrashReportActivity.show(c, "ANR (system)", anrs.joinToString("\n") { x ->
+                    "${java.time.Instant.ofEpochMilli(x.timestamp)} · ${x.description.orEmpty()}"
+                } + "\n\n" + read(c).takeLast(20000))
             }
         }.start()
     }
@@ -114,7 +134,8 @@ object CrashLog {
         private val previous: Thread.UncaughtExceptionHandler?,
     ) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(thread: Thread, error: Throwable) {
-            record(context, "Uncaught exception on ${thread.name}", error)
+            runCatching { report(context, "Uncaught exception on ${thread.name}", error) }
+                .onFailure { runCatching { record(context, "Uncaught exception on ${thread.name}", error) } }
             previous?.uncaughtException(thread, error)
         }
     }

@@ -42,6 +42,8 @@ object Bundles {
         val abiOf = { n: String -> ABIS.firstOrNull { a -> Regex("(?<![a-z0-9])$a(?![a-z0-9])").containsMatchIn(key(n)) } }
         val offered = splits.mapNotNull(abiOf).toSet()
         val bestAbi = mine.firstOrNull { it in offered }
+        // the bundle only has other processors' libraries (e.g. 32-bit only on a 64-bit-only phone): the base alone would be a broken install
+        check(offered.isEmpty() || bestAbi != null) { DownloadQueue.noAbi() }
         val dpi = c.resources.displayMetrics.densityDpi
         val want = when { dpi <= 120 -> "ldpi"; dpi <= 160 -> "mdpi"; dpi <= 213 -> "tvdpi"; dpi <= 240 -> "hdpi"; dpi <= 320 -> "xhdpi"; dpi <= 480 -> "xxhdpi"; else -> "xxxhdpi" }
         val densOf = { n: String -> DENS.firstOrNull { d -> Regex("(?<![a-z0-9])$d(?![a-z0-9])").containsMatchIn(key(n)) } }
