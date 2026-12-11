@@ -226,7 +226,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             ?: prefs.getString("wm_$pkg", null)?.split('\u0001')?.getOrNull(4)
 
     val updateItems: List<AppItem> get() {
-        val candidates = (apps + ghMap.values).distinctBy { "${it.source}:${it.pkg}" }
+        val candidates = (apps + ghMap.values + orphanMap.values).distinctBy { "${it.source}:${it.pkg}" }
             .filter { isInstalled(it) && hasUpdate(it) }
         return candidates.groupBy { ghReal(it.pkg) }.mapNotNull { (pkg, sources) ->
             preferredUpdateSource(sources, installedSource(pkg))
@@ -265,10 +265,11 @@ class Store(app: Application) : AndroidViewModel(app) {
                     val mine = installedPlayCandidates(ctx, known)
                     mine.chunked(40).forEach { addPlay(PlayRepo.details(ctx, it)) }
                 }
+                runCatching { checkOrphans(ctx, force) }
                 runCatching { selfUpdate = Updater.checkSelf(ctx, installed[ctx.packageName] ?: 0L) }
                 lastCheck = System.currentTimeMillis(); prefs.edit().putLong("lastCheck", lastCheck).apply()
                 val n = updateCount + (if (selfUpdate != null) 1 else 0)
-                prefs.edit().putInt("updates_n", n).apply(); PunkWidgets.refresh(ctx)
+                prefs.edit().putInt("updates_n", n).putString("updates_pkgs", updateItems.map { ghReal(it.pkg) }.filter { !it.contains(':') }.take(5).joinToString(",")).apply(); PunkWidgets.refresh(ctx)
                 // one notification when there are more updates than last time, and none while the store itself is open (its tab shows them)
                 if (n > 0 && autoCheck && n > prefs.getInt("notified", 0) && !AppState.foreground) Updater.notify(ctx, n)
                 prefs.edit().putInt("notified", n).apply()
@@ -918,7 +919,50 @@ class Store(app: Application) : AndroidViewModel(app) {
         val namedUpdate = current?.let { (code, installedName) ->
             hasCatalogUpdate(code, installedName, a.versionCode, a.versionName)
         } == true
-        return namedUpdate || ghUpdate(a)
+        return namedUpdate || ghUpdate(a) || siteUpdate(a)
+    }
+    /** An app found on an APK site by its package name (no version code there): newer when its version name is. */
+    private fun siteUpdate(a: AppItem): Boolean {
+        if (!Mirrors.isMirror(a.source) || a.versionCode > 0 || a.versionName.isBlank() || !installed.containsKey(a.pkg)) return false
+        return runCatching { Updater.isNewer(a.versionName, installedVersionNames[a.pkg].orEmpty()) }.getOrDefault(false)
+    }
+
+    /**
+     * Installed apps that no list knows (a phone maker's own apps, such as Samsung's without the Galaxy Store, and apps put on by hand):
+     * looked up by their package name on Aptoide, APKCombo and APKMirror, so they get updates too. Once every 12 hours (or when asked).
+     */
+    var orphanMap by mutableStateOf(loadOrphans()); private set
+    private fun loadOrphans(): Map<String, AppItem> = runCatching {
+        json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(AppItem.serializer()), prefs.getString("orphans", null) ?: return@runCatching emptyMap()).associateBy { it.pkg }
+    }.getOrDefault(emptyMap())
+    private suspend fun checkOrphans(ctx: Context, force: Boolean) {
+        if (!force && System.currentTimeMillis() - prefs.getLong("orphans_at", 0L) < 12 * 3600_000L) return
+        val known = HashSet<String>().apply { apps.forEach { add(it.pkg) }; ghMap.values.forEach { add(ghReal(it.pkg)) } }
+        val pm = ctx.packageManager
+        val list = installedPlayCandidates(ctx, known).filter { it !in ignored }.take(150)
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        val found = kotlinx.coroutines.coroutineScope {
+            list.map { p ->
+                async(Dispatchers.IO) {
+                    gate.acquire()
+                    try {
+                        kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                            val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrDefault("")
+                            runCatching { AptoideRepo.byPackage(p) }.getOrNull()?.takeIf { it.pkg == p && it.apkUrl.isNotBlank() }
+                                ?: (if (Mirrors.on("APKCOMBO")) Mirrors.search("APKCOMBO", p).firstOrNull { it.pkg == p } else null)
+                                ?: if (label.length > 1 && Mirrors.on("APKMIRROR")) Mirrors.search("APKMIRROR", p).firstOrNull { sameApp(it.name, label) }?.copy(pkg = p) else null
+                        }
+                    } finally { gate.release() }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        orphanMap = found.associateBy { it.pkg }
+        prefs.edit().putLong("orphans_at", System.currentTimeMillis())
+            .putString("orphans", json.encodeToString(kotlinx.serialization.builtins.ListSerializer(AppItem.serializer()), found.map { it.copy(description = "") })).apply()
+    }
+    private fun sameApp(site: String, label: String): Boolean {
+        val a = site.lowercase().trim(); val b = label.lowercase().trim()
+        return a == b || a.startsWith("$b ") || b.startsWith("$a ") || a.removePrefix("samsung ") == b.removePrefix("samsung ")
     }
     /** A GitHub app (mine included: Pulse) that is installed and whose latest release tag is newer than the installed version name. Punk Store itself is handled by selfUpdate. */
     private fun ghUpdate(a: AppItem): Boolean {
@@ -927,7 +971,33 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (isForgePkg(real) || real == getApplication<Application>().packageName || !installed.containsKey(real)) return false
         return runCatching { Updater.isNewer(a.versionName, installedVersionNames[real].orEmpty()) }.getOrDefault(false)
     }
-    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg] ?: foundMap[pkg]
+    fun byPkg(pkg: String) = apps.firstOrNull { it.pkg == pkg } ?: steamMap[pkg] ?: ghMap.values.firstOrNull { it.pkg == pkg } ?: aptoideMap[pkg] ?: foundMap[pkg] ?: orphanMap[pkg]
+
+    /**
+     * The pictures of an app page that its own list gave none (or few) of: taken from the same app's Google Play page, else its Aptoide
+     * page, so every app and game page has screenshots, a banner and a description.
+     */
+    val mediaMap = mutableStateMapOf<String, AppItem>()
+    private val mediaTried = HashSet<String>()
+    fun withMedia(a: AppItem): AppItem {
+        val m = mediaMap[a.pkg] ?: return a
+        return a.copy(
+            screenshots = if (a.screenshots.size >= 3) a.screenshots else (a.screenshots + m.screenshots).distinct().take(15),
+            banner = a.banner.ifBlank { m.banner }, description = a.description.ifBlank { m.description }, icon = a.icon ?: m.icon,
+            rating = if (a.rating > 0f) a.rating else m.rating, developer = a.developer.ifBlank { m.developer }, installs = a.installs.ifBlank { m.installs },
+        )
+    }
+    suspend fun loadMedia(a: AppItem) {
+        if (a.source == "STEAM" || a.screenshots.size >= 3 || !mediaTried.add(a.pkg)) return
+        val real = ghReal(a.pkg).takeIf { !it.contains(':') && it.contains('.') } ?: return
+        val ctx = getApplication<Application>()
+        fun AppItem?.ok() = this?.takeIf { it.screenshots.isNotEmpty() }
+        val m = playMap[real].ok()
+            ?: runCatching { PlayRepo.detail(ctx, real) }.getOrNull().ok()
+            ?: runCatching { AptoideRepo.byPackage(real) }.getOrNull().ok()
+            ?: return
+        mediaMap[a.pkg] = m
+    }
 
     /** Apps found by a search on the APK sites and on GitHub (not part of any list): kept so their page can open. */
     var foundMap by mutableStateOf<Map<String, AppItem>>(emptyMap()); private set
@@ -1064,6 +1134,21 @@ class Store(app: Application) : AndroidViewModel(app) {
     val newest get() = apps.sortedByDescending { it.added }
     val recentlyUpdated get() = apps.sortedByDescending { it.updated }
     val categories get() = apps.flatMap { it.categories }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    /**
+     * The well-known app a query names ("steam" is the Steam app, not a game on the Steam store): found at once by its package name, from
+     * what the store already knows, else Google Play, else Aptoide, so it is shown first even when Play's search is slow or down.
+     */
+    suspend fun pinned(q: String): AppItem? {
+        val pkg = Rank.alias(q) ?: return null
+        byPkg(pkg)?.let { return it }
+        val ctx = getApplication<Application>()
+        return kotlinx.coroutines.withTimeoutOrNull(5_000L) { runCatching { PlayRepo.detail(ctx, pkg) }.getOrNull() }?.also { p -> addPlay(listOf(p)) }
+            ?: runCatching { AptoideRepo.byPackage(pkg) }.getOrNull()?.also { a -> aptoideMap = aptoideMap + (a.pkg to a) }
+    }
+    /** [q] with its misspelt words put right ("stram" -> "steam"), or [q] itself. */
+    fun fixQuery(q: String): String = Fuzzy.fix(q, apps.size + localApps.size + steamMap.size) {
+        apps.map { it.name } + localApps.map { it.name } + steamMap.values.map { it.name } + ghMap.values.map { it.name }
+    }
     fun search(q: String) = q.trim().lowercase().let { s ->
         if (s.isEmpty()) emptyList() else run {
             val known = apps.mapTo(HashSet()) { it.pkg }

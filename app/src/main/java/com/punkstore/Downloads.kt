@@ -450,6 +450,13 @@ class DownloadQueue(private val s: Store) {
         suspend fun fetch(url: String, dest: File, expect: Long, onRetry: (Int) -> Unit = {}, onBytes: (Long) -> Unit) = withContext(Dispatchers.IO) {
             if (dest.exists() && (expect <= 0 || dest.length() == expect)) { onBytes(dest.length()); return@withContext }
             dest.delete()
+            // a file already on the phone (handed back by Helper for Morphe): moved in place, nothing to fetch
+            if (url.startsWith("file://")) {
+                val src = File(url.removePrefix("file://"))
+                check(src.exists()) { t("Dosya artık yok, tekrar isteyin", "The file is gone, ask for it again") }
+                if (!src.renameTo(dest)) { src.copyTo(dest, overwrite = true); src.delete() }
+                onBytes(dest.length()); return@withContext
+            }
             val part = File(dest.path + ".part")
             var attempt = 0
             while (true) {
@@ -523,27 +530,22 @@ object InstallBus {
     fun needConfirm(c: Context, pkg: String, i: Intent) {
         synchronized(this) { confirms[pkg] = i; if (pkg !in waiting) runCatching { waiting.add(pkg) } }
         val a = AppState.activity
-        if (AppState.foreground && a != null) a.runOnUiThread { showNext(a) } else announce(c)
+        if (AppState.foreground && a != null) a.runOnUiThread { showNext(a) } else announce(c, pkg)
     }
 
     /** One confirmation at a time (several screens at once hid each other); the next one comes when the store is back on screen. */
     fun showNext(a: android.app.Activity) {
-        val i = synchronized(this) { confirms.entries.firstOrNull()?.also { confirms.remove(it.key) }?.value } ?: return
+        val i = synchronized(this) { confirms.entries.firstOrNull()?.also { confirms.remove(it.key); lastShown = it.key }?.value } ?: return
+        val pkg = synchronized(this) { lastShown }
         runCatching { a.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        a.getSystemService(android.app.NotificationManager::class.java).cancel(3)
+        a.getSystemService(android.app.NotificationManager::class.java).let { nm -> nm.cancel(3); if (pkg != null) nm.cancel(pkg.hashCode()) }
     }
+    @Volatile private var lastShown: String? = null
 
-    /** One quiet notification for every waiting confirmation: a tap opens the store, which shows them. */
-    private fun announce(c: Context) {
-        if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        val n = synchronized(this) { confirms.size }
-        if (n == 0) return
-        val nm = c.getSystemService(android.app.NotificationManager::class.java)
-        nm.createNotificationChannel(android.app.NotificationChannel("confirm", t("Kurulum onayı", "Install confirmation"), android.app.NotificationManager.IMPORTANCE_DEFAULT))
-        val pi = android.app.PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(3, androidx.core.app.NotificationCompat.Builder(c, "confirm").setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Punk Store").setContentText(t("$n uygulama kurulmaya hazır — onaylamak için dokun", "$n apps ready to install — tap to confirm"))
-            .setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(pi).build())
+    /** The app's own download notification turns into "tap to install" (one notification per app, no extra one); a tap opens the store, which shows the installer. */
+    private fun announce(c: Context, pkg: String) {
+        val name = DownloadQueue.instance?.get(pkg)?.name ?: pkg
+        DownloadService.ready(c, pkg, name)
     }
 }
 

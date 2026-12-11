@@ -202,32 +202,43 @@ fun rememberSearch(s: Store, q: String, browse: Boolean): SearchState {
     var aptRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var siteRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
     var ghRes by remember { mutableStateOf<List<AppItem>>(emptyList()) }
+    var pin by remember { mutableStateOf<AppItem?>(null) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(q) {
         val k = q.trim()
+        pin = null
         if (k.length < 2) { playRes = emptyList(); steamRes = emptyList(); aptRes = emptyList(); siteRes = emptyList(); ghRes = emptyList(); busy = false; return@LaunchedEffect }
         kotlinx.coroutines.delay(180)   // yazmayı bitirmesini bekle; F-Droid sonuçları zaten anında yerelden gelir
         busy = true
+        // a misspelt query ("stram") is asked as put right ("steam") too, its answers first
+        val k2 = s.fixQuery(k)
+        suspend fun both(f: suspend (String) -> List<AppItem>): List<AppItem> =
+            if (k2 == k) f(k) else (f(k2) + f(k)).distinctBy { it.pkg }
         kotlinx.coroutines.coroutineScope {
             val sc = this
-            sc.launch { playRes = s.searchPlay(k) }
-            sc.launch { steamRes = s.searchSteamStore(k) }
-            sc.launch { aptRes = s.searchAptoide(k) }
+            // a well-known app named outright comes first, at once
+            sc.launch { pin = s.pinned(k2) ?: s.pinned(k) }
+            sc.launch { playRes = both { s.searchPlay(it) } }
+            sc.launch { steamRes = both { s.searchSteamStore(it) } }
+            sc.launch { aptRes = both { s.searchAptoide(it) } }
             // the APK sites and GitHub are asked once the typing stopped a little longer (GitHub allows few searches a minute)
             sc.launch { kotlinx.coroutines.delay(450); ghRes = s.searchGithub(k) }
-            sc.launch { kotlinx.coroutines.delay(450); siteRes = s.searchMirrors(k) }
+            sc.launch { kotlinx.coroutines.delay(450); siteRes = both { s.searchMirrors(it) } }
         }
         busy = false; s.noteSearch(k)
     }
-    val res = remember(q, s.apps, playRes, steamRes, aptRes, siteRes, ghRes, s.filters, browse) {
+    val res = remember(q, s.apps, playRes, steamRes, aptRes, siteRes, ghRes, pin, s.filters, browse) {
         if (q.isBlank()) (if (browse || s.filters.active) s.filt(s.apps).take(150) else emptyList())
         else {
             // Aptoide's apps come after the others, only those no other source has (the app page lists every source of an app)
             // an address or owner/repo typed in: that project comes first, as an app page (as Obtainium does)
             val typed = if (q.contains('/')) ghRes.take(1) else emptyList()
-            val main = s.filt(Rank.merge(q.trim(), s.search(q).take(200), playRes))
-            val seen = (typed + main).mapTo(HashSet()) { it.pkg }
-            (typed + main + s.filt(aptRes).filter { seen.add(it.pkg) } + s.filt(siteRes).filter { seen.add(it.pkg) } + s.filt(ghRes).filter { seen.add(it.pkg) } + steamRes.filter { seen.add(it.pkg) })
+            val fixed = s.fixQuery(q.trim())
+            val local = if (fixed == q.trim()) s.search(q) else (s.search(fixed) + s.search(q)).distinctBy { it.pkg }
+            val main = s.filt(Rank.merge(fixed, local.take(200), playRes))
+            val top = typed + listOfNotNull(pin)
+            val seen = top.mapTo(HashSet()) { it.pkg }
+            (top + main.filter { seen.add(it.pkg) } + s.filt(aptRes).filter { seen.add(it.pkg) } + s.filt(siteRes).filter { seen.add(it.pkg) } + s.filt(ghRes).filter { seen.add(it.pkg) } + steamRes.filter { seen.add(it.pkg) })
         }
     }
     return SearchState(res, busy)
@@ -390,7 +401,9 @@ fun SettingsScreen(s: Store, onGoogleLogin: () -> Unit = {}, onAbout: () -> Unit
 
 // ---------------- DETAY ----------------
 @Composable
-fun DetailScreen(s: Store, a: AppItem, onBack: () -> Unit) {
+fun DetailScreen(s: Store, item: AppItem, onBack: () -> Unit) {
+    LaunchedEffect(item.pkg) { s.loadMedia(item) }
+    val a = s.withMedia(item)
     val st = s.design.steam
     val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

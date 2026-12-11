@@ -30,7 +30,11 @@ object AptoideRepo {
         val downloads = stats?.optLong("pdownloads")?.takeIf { it > 0 } ?: stats?.optLong("downloads") ?: 0L
         val rating = (stats?.optJSONObject("prating") ?: stats?.optJSONObject("rating"))?.optDouble("avg", 0.0)?.toFloat() ?: 0f
         val store = o.optJSONObject("store")?.optString("name").orEmpty()
+        // the app page's pictures and text (only the full app record has them; a search row does not)
+        val media = o.optJSONObject("media")
+        val shots = media?.optJSONArray("screenshots")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("url")?.takeIf { u -> u.startsWith("http") } } }.orEmpty()
         return AppItem(
+            screenshots = shots.take(12), description = media?.optString("description").orEmpty(),
             pkg = pkg, name = o.optString("name").ifBlank { pkg },
             summary = listOf("Aptoide", store.takeIf { it.isNotBlank() && it != "apps" }).filterNotNull().joinToString(" · "),
             icon = o.optString("icon").ifBlank { null }, banner = o.optString("graphic"),
@@ -72,12 +76,12 @@ object WebStores {
 
 /** The short name of a source, as shown beside a result and in the list of sources. */
 fun sourceName(s: String) = when (s) {
-    "PLAY" -> "Google Play"; "FDROID" -> "F-Droid"; "STEAM" -> "Steam"; "APTOIDE" -> "Aptoide"; "GITHUB" -> "GitHub"; "GITLAB" -> "GitLab"; "CODEBERG" -> "Codeberg"; "OBTAINIUM" -> "Obtainium"; "LOCAL" -> t("Cihaz", "Device"); "WEB" -> t("Web", "Web"); "SITES" -> t("APK siteleri", "APK sites")
+    "PLAY" -> "Google Play"; "FDROID" -> "F-Droid"; "STEAM" -> "Steam"; "APTOIDE" -> "Aptoide"; "GITHUB" -> "GitHub"; "GITLAB" -> "GitLab"; "CODEBERG" -> "Codeberg"; "OBTAINIUM" -> "Obtainium"; "LOCAL" -> t("Cihaz", "Device"); "WEB" -> t("Web", "Web"); "SITES" -> t("APK siteleri", "APK sites"); "MORPHE" -> "Helper for Morphe"
     else -> Mirrors.site(s)?.name ?: s.lowercase().replaceFirstChar { it.uppercase() }
 }
 
 /** The colour of a source's mark. */
 fun sourceColor(s: String) = androidx.compose.ui.graphics.Color(when (s) {
-    "PLAY" -> 0xFF34A853; "FDROID" -> 0xFF1976D2; "STEAM" -> 0xFF66C0F4; "APTOIDE" -> 0xFFFF6600; "GITHUB" -> 0xFF8B949E; "GITLAB" -> 0xFFFC6D26; "CODEBERG" -> 0xFF2185D0; "OBTAINIUM" -> 0xFF8BC34A
+    "PLAY" -> 0xFF34A853; "FDROID" -> 0xFF1976D2; "STEAM" -> 0xFF66C0F4; "APTOIDE" -> 0xFFFF6600; "GITHUB" -> 0xFF8B949E; "GITLAB" -> 0xFFFC6D26; "CODEBERG" -> 0xFF2185D0; "OBTAINIUM" -> 0xFF8BC34A; "MORPHE" -> 0xFFFF8A00
     else -> Mirrors.site(s)?.color ?: 0xFF9E9E9E
 })

@@ -40,8 +40,9 @@ object PunkWidgets {
             val cur = runCatching { pm.getPackageInfo(real, 0).versionName }.getOrNull() ?: return "not"
             return if (Updater.isNewer(a.versionName, cur.orEmpty())) "update" else "ok"
         }
+        fun real(a: AppItem) = GitHubRepo.knownReal(a.pkg.removePrefix("gh:")) ?: p(c).getString("ghreal_${a.pkg}", null) ?: ""
         p(c).edit().putLong("gh_downloads", dl).putInt("gh_apps", mine.size)
-            .putString("gh_list", mine.sortedByDescending { it.updated }.joinToString("\n") { it.name + "\t" + it.versionName + "\t" + state(it) }).apply()
+            .putString("gh_list", mine.sortedByDescending { it.updated }.joinToString("\n") { it.name + "\t" + it.versionName + "\t" + state(it) + "\t" + real(it) }).apply()
         refresh(c)
         // the picture of the apps (the owner's avatar, as the store itself shows them) is fetched once, then the widgets are drawn again with it
         Thread { if (ensureIcon(c)) refresh(c) }.start()
@@ -58,6 +59,14 @@ object PunkWidgets {
     }.getOrDefault(false)
 
     private fun icon(c: Context): android.graphics.Bitmap? = runCatching { iconFile(c).takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } }.getOrNull()
+
+    /** The icon an installed app shows on the phone, small enough for a widget. */
+    private fun appIcon(c: Context, pkg: String): android.graphics.Bitmap? = runCatching {
+        c.packageManager.getApplicationIcon(pkg).let { d ->
+            val b = android.graphics.Bitmap.createBitmap(72, 72, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(b); d.setBounds(0, 0, 72, 72); d.draw(cv); b
+        }
+    }.getOrNull()
 
     private fun open(c: Context) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
@@ -82,8 +91,11 @@ object PunkWidgets {
                 val r = rows.getOrNull(i)?.split('\t')
                 v.setTextColor(names[i], text)
                 v.setTextViewText(names[i], if (r == null) (if (i == 0) t("Henüz bir şey yok", "Nothing yet") else "") else r[0] + "  " + r.getOrElse(1) { "" })
-                v.setViewVisibility(icons[i], if (r != null && pic != null) android.view.View.VISIBLE else android.view.View.GONE)
-                if (r != null && pic != null) v.setImageViewBitmap(icons[i], pic)
+                // the app's own icon when it is on the phone, else the picture of its maker
+                val own = r?.getOrNull(3)?.takeIf { it.isNotBlank() }?.let { appIcon(c, it) }
+                val img = own ?: pic
+                v.setViewVisibility(icons[i], if (r != null && img != null) android.view.View.VISIBLE else android.view.View.GONE)
+                if (r != null && img != null) v.setImageViewBitmap(icons[i], img)
                 val st = r?.getOrNull(2).orEmpty()
                 v.setTextViewText(states[i], when (st) { "ok" -> "✓ " + t("kurulu", "installed"); "update" -> t("güncelle", "update"); "not" -> t("kurulu değil", "not installed"); else -> "" })
                 v.setTextColor(states[i], when (st) { "ok" -> ok; "update" -> 0xFFE8A33D.toInt(); else -> sub })
@@ -94,6 +106,17 @@ object PunkWidgets {
         val v = RemoteViews(c.packageName, R.layout.widget_updates)
         v.setInt(R.id.wu_root, "setBackgroundResource", bg)
         v.setTextColor(R.id.wu_title, accent); v.setTextColor(R.id.wu_count, text); v.setTextColor(R.id.wu_sub, sub)
+        v.setInt(R.id.wu_bar, "setBackgroundColor", if (material) accent else 0xFF5BA32B.toInt())
+        val slots = intArrayOf(R.id.wu_a1, R.id.wu_a2, R.id.wu_a3, R.id.wu_a4, R.id.wu_a5)
+        // the icons of the apps that wait for an update (as the Steam client shows the games in its queue)
+        val pkgs = if (kind == "downloads") emptyList() else (sp.getString("updates_pkgs", "") ?: "").split(',').filter { it.isNotBlank() }
+        val pics = pkgs.mapNotNull { appIcon(c, it) }.take(slots.size)
+        slots.forEachIndexed { i, id ->
+            val b = pics.getOrNull(i)
+            v.setViewVisibility(id, if (b != null) android.view.View.VISIBLE else android.view.View.GONE)
+            if (b != null) v.setImageViewBitmap(id, b)
+        }
+        v.setViewVisibility(R.id.wu_apps, if (pics.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
         if (kind == "downloads") {
             v.setTextViewText(R.id.wu_title, t("İndirme", "Downloads"))
             v.setTextViewText(R.id.wu_count, java.text.NumberFormat.getInstance().format(sp.getLong("gh_downloads", 0L)))

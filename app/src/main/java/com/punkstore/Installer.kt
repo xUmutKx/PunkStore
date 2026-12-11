@@ -67,7 +67,10 @@ object Installer {
 
     private fun sessionInstall(c: Context, apks: List<File>, pkg: String?) {
         val pi = c.packageManager.packageInstaller
-        val id = pi.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        // an update of an app the store put on goes in without Android's confirmation screen (Android 12+); a new app still asks
+        if (android.os.Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        val id = pi.createSession(params)
         pi.openSession(id).use { s ->
             apks.forEachIndexed { n, apk -> apk.inputStream().use { i -> s.openWrite("$n.apk", 0, apk.length()).use { o -> i.copyTo(o); s.fsync(o) } } }
             val pend = PendingIntent.getBroadcast(c, id, Intent(c, InstallReceiver::class.java).putExtra("pkg", pkg), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

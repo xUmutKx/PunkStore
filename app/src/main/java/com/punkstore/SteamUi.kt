@@ -401,7 +401,9 @@ fun SteamUpdates(s: Store, onOpen: (String) -> Unit, onNav: (String) -> Unit = {
 // ---------------- DETAY: Steam mağaza sayfası ----------------
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun SteamDetail(s: Store, a: AppItem, onBack: () -> Unit, onOpen: (String) -> Unit = {}, onCategory: (String) -> Unit) {
+fun SteamDetail(s: Store, item: AppItem, onBack: () -> Unit, onOpen: (String) -> Unit = {}, onCategory: (String) -> Unit) {
+    LaunchedEffect(item.pkg) { s.loadMedia(item) }
+    val a = s.withMedia(item)
     val ctx = LocalContext.current
     val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     var more by remember(a.pkg) { mutableStateOf(false) }

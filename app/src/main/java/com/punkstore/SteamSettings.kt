@@ -116,7 +116,7 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
                 var on by remember(site.id) { mutableStateOf(Mirrors.on(site.id)) }
                 SteamSwitchRow(site.name + if (site.mod) " · MOD" else "",
                     if (site.direct) t("Arama ve uygulama sayfasında; dosya doğrudan kuyruğa iner", "In search and on app pages; the file goes straight to the queue")
-                    else t("Uygulama sayfasında; sayfası mağazanın tarayıcısında açılır, APK kuyruğa iner", "On app pages; its page opens in the store's browser and the APK goes to the queue"), on) { on = it; Mirrors.set(site.id, it) }
+                    else t("Uygulama sayfasında; araması telefonun kendi tarayıcısında açılır", "On app pages; its search opens in the phone's own browser"), on) { on = it; Mirrors.set(site.id, it) }
             }
 
             SteamSection("Google Play")

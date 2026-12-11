@@ -8,7 +8,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <queries><package android:name="com.google.android.gms" /></queries>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <queries>
+        <package android:name="com.google.android.gms" />
+        <package android:name="dev.rushi.apkdownloadhelper" />
+        <intent><action android:name="app.morphe.manager.action.DOWNLOAD_ORIGINAL_APK" /></intent>
+    </queries>
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

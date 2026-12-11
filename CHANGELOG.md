@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.01
+- Helper for Morphe: every app page has an "APKMirror · Helper for Morphe" source. The helper fetches the original APK (APKMirror and the other sites, past their checks) and hands it back; Punk Store installs it through its own queue. Without the helper the row opens its download page.
+- New sources: APKFab, APK Support, HappyMod, APKDone and 5Play (searched in the phone's own browser). TapTap is off by default. A site that blocks the store or finds nothing is left out of the list.
+- Updates for apps no list knows, such as Samsung's own apps without the Galaxy Store: they are looked up by package name on Aptoide, APKCombo and APKMirror.
+- The source box on app pages follows the chosen theme (Material You colours, square bevelled 2006 look).
+- One notification per download: the progress and the service share one. An update of an app the store installed goes in without Android's confirmation screen (Android 12+); otherwise the installer opens at 100%, or the same notification says "tap to install".
+- Widgets: the store's logo, a Steam style accent and the icons of the apps waiting for an update; "My apps" shows each app's own icon.
+- App and game pages take screenshots, banner and description from Google Play or Aptoide when their own list has none.
+- Search: misspelt words are put right ("stram" finds Steam), and well-known apps (Steam, WhatsApp, Telegram...) show first at once.
+
 ## 1.0
 - Crash and "not responding" reports: when the store crashes or freezes, a "Send bug report" screen opens at once (in a process of its own, so it shows even while the store is dying or stuck). It opens the GitHub new-issue page with the device, version and log filled in, or shares / copies the report. A crash in the background, or a freeze Android ended, shows it on the next start.
 - Fix crashes while several updates download at once (#6): download progress from the two download threads changed the UI's state directly; it now goes through the UI thread.

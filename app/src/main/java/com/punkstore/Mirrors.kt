@@ -48,13 +48,23 @@ object Mirrors {
         Site("APKPURE", "APKPure", 0xFF24CD77, false, true) { "https://apkpure.com/search?q=" + enc(it) },
         Site("PDALIFE", "PDALIFE", 0xFFE53935, true, false) { "https://pdalife.com/search/" + enc(it).replace("+", "%20") + "/" },
         Site("TAPTAP", "TapTap", 0xFF14D9C5, false, false) { "https://www.taptap.io/search/" + enc(it).replace("+", "%20") },
+        // browser-only sites added in 1.01: their search opens in the phone's own browser
+        Site("APKFAB", "APKFab", 0xFF2E7D32, false, false) { "https://apkfab.com/search?q=" + enc(it) },
+        Site("APKSUPPORT", "APK Support", 0xFF3949AB, false, false) { "https://apk.support/search?q=" + enc(it) },
+        Site("HAPPYMOD", "HappyMod", 0xFFFFC107, true, false) { "https://happymod.com/search.html?q=" + enc(it) },
+        Site("APKDONE", "APKDone", 0xFF00897B, true, false) { "https://apkdone.com/?s=" + enc(it) },
+        Site("FIVEPLAY", "5Play", 0xFF8E24AA, true, false) { "https://5play.org/en/index.php?do=search&subaction=search&story=" + enc(it) },
     )
+    /** Sites whose search finds an app by its package name (so the browser lands on the right app). */
+    val byPackage = setOf("APKCOMBO", "APKMIRROR", "APKPURE", "APKFAB", "APKSUPPORT")
     fun site(id: String) = sites.firstOrNull { it.id == id }
     fun isMirror(source: String) = sites.any { it.id == source }
 
     /** Which sites are on (all of them unless switched off in the settings). Set by the Store. */
     var prefs: android.content.SharedPreferences? = null
-    fun on(id: String) = prefs?.getBoolean("src_$id", true) ?: true
+    /** Off until switched on in the settings. */
+    private val offByDefault = setOf("TAPTAP")
+    fun on(id: String) = prefs?.getBoolean("src_$id", id !in offByDefault) ?: (id !in offByDefault)
     fun set(id: String, v: Boolean) { prefs?.edit()?.putBoolean("src_$id", v)?.apply() }
 
     private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
