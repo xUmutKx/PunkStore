@@ -40,7 +40,8 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
     val st = rememberSearch(s, q, full)
     val focus = remember { FocusRequester() }
     // Ayrıntıdan dönünce klavye açılmasın; yalnız boş aramada odaklan
-    LaunchedEffect(Unit) { if (q.isEmpty()) runCatching { focus.requestFocus() } }
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { if (q.isEmpty()) { kotlinx.coroutines.delay(120); runCatching { focus.requestFocus(); kb?.show() } } }
     fun submit() { full = true; if (q.isNotBlank()) s.noteSearch(q) }
 
     @Composable fun Field(mod: Modifier) = TextField(q, { q = it; if (it.isNotBlank()) full = false }, mod.focusRequester(focus), singleLine = true, placeholder = { Text(t("Ara", "Search"), color = Steam.dim) },

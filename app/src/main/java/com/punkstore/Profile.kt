@@ -46,6 +46,11 @@ fun Avatar(s: Store, size: Int) {
         coil.compose.AsyncImage(java.io.File(ph), null, Modifier.size(size.dp).clip(RoundedCornerShape((size / 8).dp)).border(2.dp, Color(0x66FFFFFF), RoundedCornerShape((size / 8).dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         return
     }
+    // signed in to Steam: the Steam account's own picture
+    s.steamAvatar?.let { url ->
+        coil.compose.AsyncImage(url, null, Modifier.size(size.dp).clip(RoundedCornerShape((size / 8).dp)).border(2.dp, Color(0x66FFFFFF), RoundedCornerShape((size / 8).dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        return
+    }
     val (a, b) = avatarColors[s.avatar.mod(avatarColors.size)]
     Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 8).dp)).background(Brush.linearGradient(listOf(a, b))).border(2.dp, Color(0x66FFFFFF), RoundedCornerShape((size / 8).dp)), contentAlignment = Alignment.Center) {
         Text(s.userName.take(1).uppercase(), fontSize = (size / 2).sp, fontWeight = FontWeight.Black, color = Color.White)

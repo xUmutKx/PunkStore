@@ -15,6 +15,13 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -252,52 +259,90 @@ private fun SourcePickLine(s: Store, o: AppItem, chosen: Boolean, c: SrcPal, pic
 @Composable
 fun SteamFilterPanel(s: Store, res: List<AppItem>, onDismiss: () -> Unit) {
     var f by remember { mutableStateOf(s.filters) }
+    // Steam mağazasındaki gibi: koyu kutular, üstte açık renkli başlık şeridi, seçili satırda mavi geçiş
+    val head = Brush.horizontalGradient(listOf(Steam.card, Steam.panel2))
+    val pick = Brush.horizontalGradient(listOf(Color(0xFF417A9B), Color(0xFF2E5C78)))
+    val boxBg = Color(0x33000000)
+    val line = Steam.card
     Dialog(onDismissRequest = { s.applyFilters(f); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxWidth(.9f).fillMaxHeight(.86f).background(Steam.panel).padding(14.dp)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth(.92f).fillMaxHeight(.88f).clip(RoundedCornerShape(Steam.corner.dp)).background(Steam.bg).border(1.dp, line, RoundedCornerShape(Steam.corner.dp))) {
+            Row(Modifier.fillMaxWidth().background(head).padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("Filtreler", "Filters"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                if (f.count > 0) Text(t("${f.count} açık", "${f.count} on"), color = Steam.link, fontSize = 13.sp)
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 @Composable fun Block(title: String, startOpen: Boolean, content: @Composable ColumnScope.() -> Unit) {
                     var open by remember { mutableStateOf(startOpen) }
-                    Column(Modifier.fillMaxWidth().border(1.dp, Steam.card, RoundedCornerShape(2.dp))) {
-                        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().background(Steam.card).clickable { open = !open }.padding(12.dp, 10.dp))
-                        if (open) Column(Modifier.padding(12.dp, 6.dp)) { content() }
+                    Column(Modifier.fillMaxWidth().background(boxBg).border(1.dp, line, RoundedCornerShape(2.dp))) {
+                        Row(Modifier.fillMaxWidth().background(head).clickable { open = !open }.padding(12.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, color = Steam.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = .6.sp, modifier = Modifier.weight(1f))
+                            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = Steam.dim, modifier = Modifier.size(18.dp))
+                        }
+                        if (open) Column(Modifier.padding(8.dp, 6.dp)) { content() }
                     }
                 }
-                @Composable fun Tick(label: String, on: Boolean, count: Int? = null, set: (Boolean) -> Unit) =
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(if (on) Steam.blue.copy(alpha = .55f) else Color.Transparent).clickable { set(!on) }.padding(8.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(20.dp).border(1.5.dp, Color.White.copy(alpha = .7f), RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) { if (on) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
-                        Spacer(Modifier.width(14.dp))
-                        Text(label, color = Color.White, fontSize = 15.sp)
-                        if (count != null) Text("  $count", color = Steam.dim, fontSize = 14.sp, fontWeight = FontWeight.Light)
+                @Composable fun Tick(label: String, on: Boolean, count: Int? = null, excluded: Boolean = false, onExclude: (() -> Unit)? = null, set: (Boolean) -> Unit) =
+                    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(2.dp)).then(if (on) Modifier.background(pick) else Modifier).clickable { set(!on) }.padding(8.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(18.dp).clip(RoundedCornerShape(2.dp)).background(if (on) Color(0xFF66C0F4) else Color(0x22FFFFFF)).border(1.dp, if (on) Color(0xFF66C0F4) else Color.White.copy(alpha = .35f), RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
+                            if (on) Icon(Icons.Filled.Check, null, tint = Color(0xFF1B2838), modifier = Modifier.size(14.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(label, color = if (excluded) Color(0xFFE06C5B) else if (on) Color.White else Steam.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textDecoration = if (excluded) androidx.compose.ui.text.style.TextDecoration.LineThrough else null, modifier = Modifier.weight(1f, fill = false))
+                        if (count != null) Text("  " + java.text.NumberFormat.getInstance().format(count), color = Steam.dim, fontSize = 13.sp, fontWeight = FontWeight.Light)
+                        Spacer(Modifier.weight(1f))
+                        if (onExclude != null) Box(Modifier.size(26.dp).clip(RoundedCornerShape(2.dp)).background(if (excluded) Color(0x66E06C5B) else Color(0x22FFFFFF)).clickable { onExclude() }, contentAlignment = Alignment.Center) {
+                            Text("−", color = Color.White, fontSize = 17.sp)
+                        }
                     }
-                Block(t("Sırala", "Sort by"), true) {
+                Block(t("SIRALA", "SORT BY"), true) {
                     SortBy.values().forEach { b -> Tick(t(b.tr, b.en), f.sort == b) { f = f.copy(sort = b) } }
                 }
-                Block(t("Fiyata göre daralt", "Narrow by price"), true) {
-                    Tick(t("Yalnızca ücretsiz", "Free only"), f.freeOnly) { f = f.copy(freeOnly = it) }
+                Block(t("FİYATA GÖRE DARALT", "NARROW BY PRICE"), true) {
+                    Text(if (f.freeOnly) t("Yalnızca ücretsiz", "Free only") else t("Herhangi bir fiyat", "Any Price"), color = Steam.text, fontSize = 14.sp, modifier = Modifier.padding(8.dp, 4.dp))
+                    Slider(if (f.freeOnly) 0f else 1f, { f = f.copy(freeOnly = it < .5f) }, Modifier.padding(horizontal = 8.dp), steps = 0,
+                        colors = SliderDefaults.colors(thumbColor = Color(0xFF66C0F4), activeTrackColor = Color(0xFF66C0F4), inactiveTrackColor = Color(0x33FFFFFF)))
+                    Tick(t("Ücretli olanları gizle", "Hide paid items"), f.freeOnly) { f = f.copy(freeOnly = it) }
                 }
-                Block(t("Tercihlere göre daralt", "Narrow by preferences"), true) {
-                    Tick(t("Kurulu olanları gizle", "Hide apps on this phone"), f.hideInstalled) { f = f.copy(hideInstalled = it) }
+                Block(t("TERCİHLERE GÖRE DARALT", "NARROW BY PREFERENCES"), true) {
+                    Tick(t("Kütüphanemdekileri gizle (kurulu)", "Hide items in my library"), f.hideInstalled) { f = f.copy(hideInstalled = it) }
+                    Tick(t("İstek listemdekileri gizle", "Hide items on my wishlist"), f.hideWished) { f = f.copy(hideWished = it) }
                     Tick(t("Reklamsız", "No ads"), f.noAds) { f = f.copy(noAds = it) }
                     Tick(t("İzleyicisiz", "No trackers"), f.noTracking) { f = f.copy(noTracking = it) }
                     Tick(t("Tamamen özgür (FOSS)", "Fully free (FOSS)"), f.foss) { f = f.copy(foss = it) }
                 }
-                Block(t("Kaynağa göre daralt", "Narrow by source"), true) {
+                val tagCounts = remember(res) { res.flatMap { it.tagSet() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value } }
+                if (tagCounts.isNotEmpty() || f.tags.isNotEmpty() || f.noTags.isNotEmpty()) Block(t("ETİKETE GÖRE DARALT", "NARROW BY TAG"), true) {
+                    var tq by remember { mutableStateOf("") }
+                    val chosen = (f.tags + f.noTags).toList()
+                    val shown = (chosen + tagCounts.map { it.first }.filter { it !in chosen && (tq.isBlank() || it.contains(tq.trim(), true)) }.take(if (tq.isBlank()) 8 else 20)).distinct()
+                    val countOf = tagCounts.toMap()
+                    shown.forEach { tg ->
+                        Tick(tg, tg in f.tags, countOf[tg] ?: 0, excluded = tg in f.noTags, onExclude = { f = f.copy(noTags = if (tg in f.noTags) f.noTags - tg else f.noTags + tg, tags = f.tags - tg) }) { on ->
+                            f = f.copy(tags = if (on) f.tags + tg else f.tags - tg, noTags = f.noTags - tg)
+                        }
+                    }
+                    TextField(tq, { tq = it }, Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true, placeholder = { Text(t("daha fazla etiket ara", "search for more tags"), color = Steam.dim, fontSize = 14.sp) },
+                        leadingIcon = { Icon(Icons.Filled.Search, null, tint = Steam.dim) },
+                        colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x44000000), unfocusedContainerColor = Color(0x44000000), focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color(0xFF66C0F4)))
+                }
+                Block(t("KAYNAĞA GÖRE DARALT", "NARROW BY SOURCE"), true) {
                     val counts = res.groupingBy { s.srcKey(it.source) }.eachCount()
                     listOf("PLAY", "FDROID", "APTOIDE", "GITHUB", "OBTAINIUM", "SITES", "STEAM").forEach { k ->
                         Tick(sourceName(k), k in f.sources, counts[k] ?: 0) { on -> f = f.copy(sources = if (on) f.sources + k else f.sources - k) }
                     }
                 }
-                Block(t("Puana göre daralt", "Narrow by rating"), false) {
+                Block(t("PUANA GÖRE DARALT", "NARROW BY RATING"), false) {
                     listOf(0f to t("Hepsi", "Any"), 3f to "★ 3+", 3.5f to "★ 3.5+", 4f to "★ 4+", 4.5f to "★ 4.5+").forEach { (v, l) -> Tick(l, f.minRating == v) { f = f.copy(minRating = v) } }
-                    Text(t("Puan yalnızca Google Play ve Aptoide'de var", "Ratings exist only on Google Play and Aptoide"), color = Steam.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(t("Puan yalnızca Google Play ve Aptoide'de var", "Ratings exist only on Google Play and Aptoide"), color = Steam.dim, fontSize = 12.sp, modifier = Modifier.padding(8.dp, 4.dp))
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(2.dp)).background(Steam.card).clickable { f = Filters(sort = f.sort) }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(t("Filtreleri sıfırla", "Reset Filters"), color = Steam.link, fontSize = 16.sp)
+            Row(Modifier.fillMaxWidth().background(head).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF)).clickable { f = Filters(sort = f.sort) }.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
+                    Text(t("Filtreleri sıfırla", "Reset Filters"), color = Color.White, fontSize = 15.sp)
                 }
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(2.dp)).background(Steam.card).clickable { s.applyFilters(f); onDismiss() }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(t("Sonuçları göster", "Show Results"), color = Steam.link, fontSize = 16.sp)
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(2.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF47BFFF), Color(0xFF1A44C2)))).clickable { s.applyFilters(f); onDismiss() }.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
+                    Text(t("Sonuçları göster", "Show Results"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

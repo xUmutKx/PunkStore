@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -251,9 +252,13 @@ fun SearchScreen(s: Store, onOpen: (String) -> Unit) {
     var filterOpen by remember { mutableStateOf(false) }
     val st = rememberSearch(s, q, browse); val res = st.res; val busy = st.busy
     LaunchedEffect(q) { if (q.isNotBlank()) browse = false }
+    // Arama tuşuna basınca doğrudan yazmaya başla: alan odaklanır, klavye açılır
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { if (q.isEmpty()) { kotlinx.coroutines.delay(120); runCatching { focus.requestFocus(); kb?.show() } } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(start = 12.dp, top = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(q, { q = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(t("Ara", "Search")) },
+            OutlinedTextField(q, { q = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true, placeholder = { Text(t("Ara", "Search")) },
                 leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(if (s.design.steam) Steam.corner.dp else 28.dp),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (q.isBlank()) browse = true }))

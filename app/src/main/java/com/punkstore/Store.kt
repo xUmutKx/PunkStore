@@ -29,10 +29,17 @@ data class Filters(
     val sources: Set<String> = emptySet(),
     /** Hide the apps already on the phone. */
     val hideInstalled: Boolean = false,
+    /** Hide the apps on the wishlist. */
+    val hideWished: Boolean = false,
+    /** Tags (categories) to keep, and tags to leave out: the Steam "Narrow by tag" box. Not saved between launches. */
+    val tags: Set<String> = emptySet(), val noTags: Set<String> = emptySet(),
 ) {
-    val active get() = noAds || noTracking || freeOnly || foss || minRating > 0 || source != 0 || sources.isNotEmpty() || hideInstalled
-    val count get() = listOf(noAds, noTracking, freeOnly, foss, minRating > 0, source != 0, sources.isNotEmpty(), hideInstalled).count { it }
+    val active get() = noAds || noTracking || freeOnly || foss || minRating > 0 || source != 0 || sources.isNotEmpty() || hideInstalled || hideWished || tags.isNotEmpty() || noTags.isNotEmpty()
+    val count get() = listOf(noAds, noTracking, freeOnly, foss, minRating > 0, source != 0, sources.isNotEmpty(), hideInstalled, hideWished).count { it } + tags.size + noTags.size
 }
+
+/** An app's tags for the tag filter: its categories and tags, cleaned. */
+fun AppItem.tagSet(): Set<String> = (categories + tags).map { it.trim() }.filter { it.isNotBlank() && it.length < 40 }.toSet()
 
 enum class Design(val steam: Boolean) { STEAM(true), STEAM2013(true), STEAM2006(true), MATERIAL(false) }
 
@@ -162,19 +169,21 @@ class Store(app: Application) : AndroidViewModel(app) {
     var filters by mutableStateOf(Filters(
         prefs.getBoolean("f_ads", false), prefs.getBoolean("f_trk", false), prefs.getBoolean("f_free", false), prefs.getBoolean("f_foss", false),
         prefs.getFloat("f_rate", 0f), prefs.getInt("f_src", 0), runCatching { SortBy.valueOf(prefs.getString("f_sort", "RELEVANCE")!!) }.getOrDefault(SortBy.RELEVANCE),
-        (prefs.getString("f_srcs", "") ?: "").split(',').filter { it.isNotBlank() }.toSet(), prefs.getBoolean("f_hideinst", false)))
+        (prefs.getString("f_srcs", "") ?: "").split(',').filter { it.isNotBlank() }.toSet(), prefs.getBoolean("f_hideinst", false), prefs.getBoolean("f_hidewish", false)))
         private set
     fun applyFilters(f: Filters) {
         filters = f
         prefs.edit().putBoolean("f_ads", f.noAds).putBoolean("f_trk", f.noTracking).putBoolean("f_free", f.freeOnly).putBoolean("f_foss", f.foss)
             .putFloat("f_rate", f.minRating).putInt("f_src", f.source).putString("f_sort", f.sort.name)
-            .putString("f_srcs", f.sources.joinToString(",")).putBoolean("f_hideinst", f.hideInstalled).apply()
+            .putString("f_srcs", f.sources.joinToString(",")).putBoolean("f_hideinst", f.hideInstalled).putBoolean("f_hidewish", f.hideWished).apply()
     }
     fun List<AppItem>.filtered(f: Filters = filters): List<AppItem> {
         val l = filter { a ->
             (!f.noAds || !a.ads) && (!f.noTracking || !a.tracking) && (!f.freeOnly || a.price.isBlank()) && (!f.foss || (a.source == "FDROID" && !a.nonFree)) &&
                 (f.minRating <= 0 || a.rating >= f.minRating) && (f.source == 0 || (f.source == 1) == (a.source == "FDROID")) &&
-                (f.sources.isEmpty() || srcKey(a.source) in f.sources) && (!f.hideInstalled || !isInstalled(a))
+                (f.sources.isEmpty() || srcKey(a.source) in f.sources) && (!f.hideInstalled || !isInstalled(a)) &&
+                (!f.hideWished || a.pkg !in wishlist) &&
+                (if (f.tags.isEmpty() && f.noTags.isEmpty()) true else a.tagSet().let { t -> t.containsAll(f.tags) && t.none { it in f.noTags } })
         }
         return when (f.sort) {
             SortBy.UPDATED -> l.sortedByDescending { it.updated }
@@ -555,12 +564,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         steamLoading = true; steamAccErr = null
         viewModelScope.launch {
             runCatching { SteamLink.load(who.trim(), if (I18n.isTr) "turkish" else "english") }
-                .onSuccess { p -> steamProfile = p; saveSteam("", who.trim(), p.id); if (p.games.isNotEmpty() && (!p.partial || ownedGames.isEmpty())) saveOwned(p.games) }
+                .onSuccess { p -> steamProfile = p; saveSteam("", who.trim(), p.id); steamAvatar = p.avatar.ifBlank { null }; prefs.edit().putString("steamAvatar", steamAvatar).apply(); if (p.games.isNotEmpty() && (!p.partial || ownedGames.isEmpty())) saveOwned(p.games) }
                 .onFailure { steamAccErr = it.message ?: it.javaClass.simpleName }
             steamLoading = false
         }
     }
-    fun steamLogout() { saveSteamCookie(""); android.webkit.CookieManager.getInstance().removeAllCookies(null); steamProfile = null; saveSteam("", "", ""); saveOwned(emptyList()) }
+    /** The Steam account's own picture once signed in: it is the profile picture everywhere (unless one was picked here). */
+    var steamAvatar by mutableStateOf(prefs.getString("steamAvatar", null)); private set
+    fun steamLogout() { steamAvatar = null; prefs.edit().remove("steamAvatar").apply(); saveSteamCookie(""); android.webkit.CookieManager.getInstance().removeAllCookies(null); steamProfile = null; saveSteam("", "", ""); saveOwned(emptyList()) }
 
     /** Sahip olunan Steam oyunları (diskte saklanır) -> kütüphanede "Steam" olarak görünür */
     var ownedGames by mutableStateOf<List<SteamLink.Game>>(emptyList()); private set
