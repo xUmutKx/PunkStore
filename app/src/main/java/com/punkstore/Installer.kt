@@ -95,6 +95,13 @@ object Installer {
 
     fun hasRoot(): Boolean = runCatching { su("id").contains("uid=0") }.getOrDefault(false)
 
+    /** With root, Google Play links open here: Android is told through su to hand play.google.com pages to this app (Google Play claims them as verified links, so no app could take them without root). */
+    fun claimPlayLinks(c: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val me = c.packageName
+        runCatching { su("u=\$(am get-current-user); pm set-app-links-allowed --user \$u --package com.android.vending false; pm set-app-links-user-selection --user \$u --package $me true play.google.com") }
+    }
+
     private fun installRoot(c: Context, apks: List<File>) {
         val total = apks.sumOf { it.length() }
         val out = su("pm install-create -r -d -S $total")
