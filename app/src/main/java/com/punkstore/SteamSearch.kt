@@ -81,6 +81,11 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
         Column(Modifier.fillMaxWidth().background(Steam.panel).statusBarsPadding()) {
             Field(Modifier.fillMaxWidth().padding(12.dp, 8.dp))
             if (st.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp), color = Steam.blue)
+            val words = remember(q, st.res) {
+                if (!Steam.win11 || q.isBlank()) emptyList()
+                else (s.searches.filter { it.startsWith(q, true) && !it.equals(q, true) } + st.res.take(6).map { it.name }.filter { it.contains(q, true) })
+                    .distinctBy { it.lowercase() }.take(3)
+            }
             LazyColumn(Modifier.heightIn(max = 460.dp), state = dropList) {
                 if (q.isBlank()) {
                     if (s.searches.isNotEmpty()) item { Text(t("Son aramalar", "Recent searches"), Modifier.padding(14.dp, 8.dp, 14.dp, 2.dp), color = Steam.dim, fontSize = 12.sp) }
@@ -109,10 +114,6 @@ fun SteamSearch(s: Store, onOpen: (String) -> Unit, onClose: () -> Unit) {
                     }
                 } else if (Steam.win11) {
                     // Microsoft Store: a few search words first (magnifier), then the apps with their icon and kind
-                    val words = remember(q, st.res) {
-                        (s.searches.filter { it.startsWith(q, true) && !it.equals(q, true) } + st.res.take(6).map { it.name }.filter { it.contains(q, true) })
-                            .distinctBy { it.lowercase() }.take(3)
-                    }
                     items(words, key = { "w:$it" }) { w ->
                         Row(Modifier.fillMaxWidth().clickable { q = w; submit() }.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Search, null, tint = Steam.dim, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(14.dp))
