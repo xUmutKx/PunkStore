@@ -65,6 +65,7 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
                     Design.STEAM -> t("Steam", "Steam") to t("Bugünkü Steam mobil (ana tema)", "Today's Steam mobile (default)")
                     Design.STEAM2013 -> "Steam 2013" to t("Karbon siyahı, camsı yeşil düğmeler", "Carbon black, glassy green buttons")
                     Design.STEAM2006 -> "Steam 2006" to t("Zeytin yeşili, kabartmalı kenarlar", "Olive green, bevelled edges")
+                    Design.WIN11 -> "Windows 11" to t("Microsoft Store görünümü: Mica arka plan, mavi vurgu, sol gezinme çubuğu, yuvarlak kartlar", "Microsoft Store look: Mica background, blue accent, left navigation rail, rounded cards")
                     else -> "Material You" to t("Android'in kendi renkleri", "Android's own colors")
                 }
                 SteamChoiceRow(title, sub, s.design == d) { s.changeDesign(d) }

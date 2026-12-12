@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.02
+- New look: Windows 11 (Microsoft Store). Mica background, blue accent, rounded cards, a navigation rail on the left (Home, Discover, Downloads at the top, Library and Menu at the bottom), a Fluent title bar with the search box, and Microsoft Store style headings with "See all".
+- Search in the Windows 11 look: as you type, a few search words come first, then the apps with their icon and kind, as in the Microsoft Store.
+- Keyboard: the tab bar no longer rides on top of the keyboard, scrolling the search results closes the keyboard, and pressing Search closes it too.
+- Steam: every game you own is listed, not only the recently played ones. Signed in with Steam, the list comes from Steam's own Web API (GetOwnedGames, free games included); without signing in, an optional Web API key on the Steam account page does the same.
+
 ## 1.01
 - Helper for Morphe: every app page has an "APKMirror · Helper for Morphe" source. The helper fetches the original APK (APKMirror and the other sites, past their checks) and hands it back; Punk Store installs it through its own queue. Without the helper the row opens its download page.
 - New sources: APKFab, APK Support, HappyMod, APKDone and 5Play (searched in the phone's own browser). TapTap is off by default. A site that blocks the store or finds nothing is left out of the list.

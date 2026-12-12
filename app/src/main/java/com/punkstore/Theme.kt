@@ -15,7 +15,7 @@ class Pal(val bg: Color, val panel: Color, val panel2: Color, val card: Color, v
           val greenA: Color, val greenB: Color, val top: Color, val topEnd: Color, val row: Color, val btn: Color, val link: Color, val hero: List<Color>, val corner: Int,
           val pGrad: List<Color> = emptyList(), val edgeHi: Color = Color.Transparent, val edgeLo: Color = Color.Transparent,
           val glossy: Boolean = false, val carbon: Boolean = false, val topAccent: Color? = null,
-          val detailBg: Color? = null, val box: Color? = null, val buy: List<Color>? = null, val wish: Color? = null)
+          val detailBg: Color? = null, val box: Color? = null, val buy: List<Color>? = null, val wish: Color? = null, val mica: Boolean = false)
 
 /** Modern Steam mobil (kullanıcının ekran görüntülerinden örneklenen gerçek renkler): üst/alt çubuk #1F2127, sayfa/panel #2A2C34, arama #333842, mavi #1A9FFF, mağaza sayfası #121A24→#172330, kutu #1B2838, satın alma #3B4650 */
 val PAL_MODERN = Pal(Color(0xFF1F2127), Color(0xFF2A2C34), Color(0xFF333842), Color(0xFF2A2C34), Color(0xFF66C0F4), Color(0xFFC7D5E0), Color(0xFF8F98A0),
@@ -30,6 +30,12 @@ val PAL_2013 = Pal(Color(0xFF1B1B1B), Color(0xFF232323), Color(0xFF333333), Colo
 val PAL_2006 = Pal(Color(0xFF4C5844), Color(0xFF3E4637), Color(0xFF5A6A50), Color(0xFF3E4637), Color(0xFFC4B550), Color(0xFFD8DED3), Color(0xFFA0AA95),
     Color(0xFF8C9E6B), Color(0xFF5F6F47), Color(0xFF5A6A50), Color(0xFF3E4637), Color(0xFF455139), Color(0xFF5A6A50), Color(0xFFE5E2DF), listOf(Color(0xFF3E4637), Color(0xFF5A6A50), Color(0xFF889180)), 0,
     pGrad = listOf(Color(0xFF4A5640), Color(0xFF3E4637)), edgeHi = Color(0xFF889180), edgeLo = Color(0xFF282E22), topAccent = Color(0xFFC4B550))
+
+/** Windows 11 / Microsoft Store (koyu): Mica arka plan #202020, kart katmanı #2B2B2B, ince #3A3A3A kenar, vurgu #60CDFF, düğme #0078D4, 8 dp yuvarlak köşe, sol dikey gezinme */
+val PAL_WIN11 = Pal(Color(0xFF202020), Color(0xFF2B2B2B), Color(0xFF383838), Color(0xFF2B2B2B), Color(0xFF60CDFF), Color(0xFFF3F3F3), Color(0xFFA6A6A6),
+    Color(0xFF2B88D8), Color(0xFF0067C0), Color(0xFF1C1C1C), Color(0xFF1C1C1C), Color(0xFF2B2B2B), Color(0xFF0078D4), Color(0xFF60CDFF), listOf(Color(0xFF2A2350), Color(0xFF4B3F9E), Color(0xFF2D63B8)), 8,
+    pGrad = listOf(Color(0xFF2D2D2D), Color(0xFF292929)), edgeHi = Color(0xFF3A3A3A), edgeLo = Color(0xFF1E1E1E), topAccent = null,
+    detailBg = Color(0xFF1F1F1F), box = Color(0xFF2B2B2B), buy = listOf(Color(0xFF0078D4), Color(0xFF0067C0)), wish = Color(0xFF2C3A48), mica = true)
 
 /** Anlık temaya göre değişen Steam renkleri (Compose durumu: tema değişince arayüz kendiliğinden yenilenir). */
 object Steam {
@@ -58,6 +64,9 @@ object Steam {
     val box get() = if (amoled) Color(0xFF080808) else pal.box ?: pal.panel
     val buy get() = if (amoled) listOf(Color(0xFF101010), Color(0xFF101010)) else pal.buy ?: listOf(pal.panel2, pal.panel)
     val wish get() = if (amoled) Color(0xFF0C0C0C) else pal.wish ?: pal.panel2
+    /** Windows 11: Mica arka planı, sol dikey gezinme, Fluent tarzı üst çubuk */
+    val win11 get() = pal === PAL_WIN11
+    val mica get() = pal.mica && !amoled
     val topBrush get() = Brush.verticalGradient(if (amoled) listOf(Color.Black, Color.Black) else listOf(top, topEnd))
 }
 
@@ -75,7 +84,7 @@ private fun steamScheme() = darkColorScheme(
 fun PunkTheme(design: Design, dark: Boolean, amoled: Boolean, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scheme = when (design) {
-        Design.STEAM, Design.STEAM2013, Design.STEAM2006 -> steamScheme()
+        Design.STEAM, Design.STEAM2013, Design.STEAM2006, Design.WIN11 -> steamScheme()
         Design.MATERIAL -> {
             val useDark = dark || amoled
             val base = if (Build.VERSION.SDK_INT >= 31) {
@@ -92,4 +101,4 @@ fun PunkTheme(design: Design, dark: Boolean, amoled: Boolean, content: @Composab
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-fun palFor(d: Design) = when (d) { Design.STEAM2013 -> PAL_2013; Design.STEAM2006 -> PAL_2006; else -> PAL_MODERN }
+fun palFor(d: Design) = when (d) { Design.STEAM2013 -> PAL_2013; Design.STEAM2006 -> PAL_2006; Design.WIN11 -> PAL_WIN11; else -> PAL_MODERN }

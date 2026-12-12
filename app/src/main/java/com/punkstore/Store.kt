@@ -41,7 +41,7 @@ data class Filters(
 /** An app's tags for the tag filter: its categories and tags, cleaned. */
 fun AppItem.tagSet(): Set<String> = (categories + tags).map { it.trim() }.filter { it.isNotBlank() && it.length < 40 }.toSet()
 
-enum class Design(val steam: Boolean) { STEAM(true), STEAM2013(true), STEAM2006(true), MATERIAL(false) }
+enum class Design(val steam: Boolean) { STEAM(true), STEAM2013(true), STEAM2006(true), WIN11(true), MATERIAL(false) }
 
 class Store(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("punk", Context.MODE_PRIVATE)
@@ -550,8 +550,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     var steamKey by mutableStateOf(prefs.getString("steamKey", "") ?: ""); private set
     var steamWho by mutableStateOf(prefs.getString("steamWho", "").orEmpty().ifBlank { "xUmutKx" }); private set
     var steamId by mutableStateOf(prefs.getString("steamId", "") ?: ""); private set
-    fun saveSteam(key: String, who: String, id: String) { steamKey = key; steamWho = who; steamId = id; prefs.edit().putString("steamKey", key).putString("steamWho", who).putString("steamId", id).apply() }
+    fun saveSteam(key: String, who: String, id: String) { steamKey = key; SteamLink.apiKey = key; steamWho = who; steamId = id; prefs.edit().putString("steamKey", key).putString("steamWho", who).putString("steamId", id).apply() }
 
+    /** Optional Steam Web API key: with it every owned game comes from GetOwnedGames even without signing in (profile game details must be public). */
+    fun changeSteamKey(k: String) { saveSteam(k.trim(), steamWho, steamId) }
     /** Steam ile giriş (WebView) çerezleri: tam oyun listesi + başarımlar için */
     var steamLoggedIn by mutableStateOf(false); private set
     fun saveSteamCookie(c: String) {
@@ -567,14 +569,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         steamLoading = true; steamAccErr = null
         viewModelScope.launch {
             runCatching { SteamLink.load(who.trim(), if (I18n.isTr) "turkish" else "english") }
-                .onSuccess { p -> steamProfile = p; saveSteam("", who.trim(), p.id); steamAvatar = p.avatar.ifBlank { null }; prefs.edit().putString("steamAvatar", steamAvatar).apply(); if (p.games.isNotEmpty() && (!p.partial || ownedGames.isEmpty())) saveOwned(p.games) }
+                .onSuccess { p -> steamProfile = p; saveSteam(steamKey, who.trim(), p.id); steamAvatar = p.avatar.ifBlank { null }; prefs.edit().putString("steamAvatar", steamAvatar).apply(); if (p.games.isNotEmpty() && (!p.partial || ownedGames.isEmpty())) saveOwned(p.games) }
                 .onFailure { steamAccErr = it.message ?: it.javaClass.simpleName }
             steamLoading = false
         }
     }
     /** The Steam account's own picture once signed in: it is the profile picture everywhere (unless one was picked here). */
     var steamAvatar by mutableStateOf(prefs.getString("steamAvatar", null)); private set
-    fun steamLogout() { steamAvatar = null; prefs.edit().remove("steamAvatar").apply(); saveSteamCookie(""); android.webkit.CookieManager.getInstance().removeAllCookies(null); steamProfile = null; saveSteam("", "", ""); saveOwned(emptyList()) }
+    fun steamLogout() { steamAvatar = null; prefs.edit().remove("steamAvatar").apply(); saveSteamCookie(""); android.webkit.CookieManager.getInstance().removeAllCookies(null); steamProfile = null; saveSteam(steamKey, "", ""); saveOwned(emptyList()) }
 
     /** Sahip olunan Steam oyunları (diskte saklanır) -> kütüphanede "Steam" olarak görünür */
     var ownedGames by mutableStateOf<List<SteamLink.Game>>(emptyList()); private set
@@ -699,6 +701,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { kotlinx.coroutines.delay(8000); loadAwesome() }   // the awesome lists, once the first screen is up
         dl.restore()
         SteamLink.cookie = prefs.getString("steamCookie", "") ?: ""; steamLoggedIn = SteamLink.loggedIn
+        SteamLink.apiKey = steamKey
         ownedGames = loadOwned()
         run { val today = System.currentTimeMillis() / 86400000L; val last = prefs.getLong("lastDay", 0L); var st = prefs.getInt("streak", 0)
             if (today != last) { st = if (today == last + 1) st + 1 else 1; prefs.edit().putLong("lastDay", today).putInt("streak", st).apply() }; streak = st }
