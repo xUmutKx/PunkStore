@@ -1,10 +1,13 @@
 # Changelog
 
-## 1.02
-- New look: Windows 11 (Microsoft Store). Mica background, blue accent, rounded cards, a navigation rail on the left (Home, Discover, Downloads at the top, Library and Menu at the bottom), a Fluent title bar with the search box, and Microsoft Store style headings with "See all".
-- Search in the Windows 11 look: as you type, a few search words come first, then the apps with their icon and kind, as in the Microsoft Store.
-- Keyboard: the tab bar no longer rides on top of the keyboard, scrolling the search results closes the keyboard, and pressing Search closes it too.
-- Steam: every game you own is listed, not only the recently played ones. Signed in with Steam, the list comes from Steam's own Web API (GetOwnedGames, free games included); without signing in, an optional Web API key on the Steam account page does the same.
+## Next (not released; also in Pulse's Punk Store)
+- Windows looks from Pulse: Microsoft Store (Windows 11), Windows 10 Store, Windows 7, Windows XP and Windows 95. The Windows 11 one has the Mica background, the navigation rail on the left, the Fluent title bar with the search box and Microsoft Store headings.
+- Theme picker: one row in the settings opens a window with a collapsible section per family (Steam, Windows, Android) and a live preview of every theme.
+- Search in the Windows 11 look: search words first, then the apps with their icon and kind, as in the Microsoft Store.
+- Keyboard: the tab bar no longer rides on top of the keyboard; scrolling the results or pressing Search closes it.
+- Steam: every game you own comes from SteamDB by default (all rows of the calculator page); if SteamDB asks for its check, you tick the box. Steam's own Web API is only a fallback.
+- Will it run here: a game's page estimates how well it runs on the phone, from its memory, Vulkan and OpenGL ES, Android version and 64-bit support, weighed against the game's size.
+- Price history: the price of every Steam game on the wishlist is kept once a day; its page shows now, the lowest and the highest price and a small chart.
 
 ## 1.01
 - Helper for Morphe: every app page has an "APKMirror · Helper for Morphe" source. The helper fetches the original APK (APKMirror and the other sites, past their checks) and hands it back; Punk Store installs it through its own queue. Without the helper the row opens its download page.

@@ -540,11 +540,13 @@ fun SteamDetail(s: Store, item: AppItem, onBack: () -> Unit, onOpen: (String) ->
                 a.extra["langs"]?.let { lg -> Text(t("DİLLER", "LANGUAGES"), Modifier.padding(top = 16.dp, bottom = 6.dp), color = W, fontSize = 16.sp); Text(lg.take(300), color = Steam.dim, fontSize = 13.sp) }
             }
             if (s.launches[a.pkg] != null) Text(t("Açılış: ${s.launches[a.pkg]} kez", "Launched ${s.launches[a.pkg]} times"), Modifier.padding(top = 8.dp), color = Steam.dim, fontSize = 13.sp)
+            if (a.source == "STEAM") PriceHistoryCard(s, a, Modifier.padding(top = 16.dp))
             // ---- ATÖLYE VE PAZAR (bu oyuna ait)
             if (a.source == "STEAM") steamId.toIntOrNull()?.let { id ->
                 Text(t("ATÖLYE VE PAZAR", "WORKSHOP AND MARKET"), Modifier.padding(top = 18.dp, bottom = 8.dp), color = W, fontSize = 16.sp)
                 GameWorkshopMarket(id)
             }
+            if (a.source != "STEAM") RunsHere(s, a, Modifier.padding(top = 16.dp))
             // ---- GİZLİLİK RAPORU
             if (a.source != "STEAM") {
                 Text(t("GİZLİLİK RAPORU", "PRIVACY REPORT"), Modifier.padding(top = 16.dp, bottom = 8.dp), color = W, fontSize = 16.sp)
