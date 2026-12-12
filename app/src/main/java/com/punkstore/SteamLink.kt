@@ -69,16 +69,16 @@ object SteamLink {
         val badges = maxOf(count("Badges"), count("Rozetler"))
 
         var note: String? = null
-        // 1) Steam Web API (GetOwnedGames): every game, free ones too. Needs the Steam sign-in (its web token) or a Web API key.
-        val api: List<Game> = runCatching { ownedGames(id) }.getOrDefault(emptyList())
-        val full: List<Game> = if (api.isNotEmpty()) api else try { fullList(id) } catch (e: LoginRedirect) {
+        // 1) SteamDB (default, every game on the account; its human check is done by the user in the SteamDB window)
+        val fromDb: List<Game> = if (runCatching { SteamDbWeb.ctx }.isSuccess) runCatching { SteamDbWeb.games(id) }.getOrDefault(emptyList()) else emptyList()
+        // 2) fallback: Steam Web API (GetOwnedGames) with the Steam sign-in's web token or a Web API key, then the community pages
+        val api: List<Game> = if (fromDb.isNotEmpty()) emptyList() else runCatching { ownedGames(id) }.getOrDefault(emptyList())
+        val full: List<Game> = if (fromDb.isNotEmpty()) emptyList() else if (api.isNotEmpty()) api else try { fullList(id) } catch (e: LoginRedirect) {
             note = t("Steam tam oyun listesini yalnızca giriş yapınca gösteriyor. 'Steam ile giriş yap' ile tüm oyunların gelir; şimdilik profilde görünen oyunlar listelendi.",
                      "Steam only shows the full games list when signed in. Use 'Sign in with Steam' to get all games; showing games visible on the profile for now."); emptyList()
         } catch (e: Exception) { note = t("Oyun listesi okunamadı: ", "Could not read games list: ") + (e.message ?: ""); emptyList() }
-        // Giriş yoksa / liste gizliyse: SteamDB'den (WebView ile) kullanıcının oyunlarını çek
-        val fromDb: List<Game> = if (full.isEmpty() && runCatching { SteamDbWeb.ctx }.isSuccess) runCatching { SteamDbWeb.games(id) }.getOrDefault(emptyList()) else emptyList()
-        if (fromDb.isNotEmpty()) note = t("Oyun listesi SteamDB'den alındı (SteamDB yalnızca en çok oynananları gösterebilir; tüm oyunlar için Steam ile giriş yap).", "Games list came from SteamDB (it may only show the most played; sign in with Steam for every game).")
-        val games = full.ifEmpty { fromDb }.ifEmpty { profileGames(xml, html) }
+        if (fromDb.isNotEmpty()) note = t("Oyun listesi SteamDB'den alındı.", "Games list came from SteamDB.")
+        val games = fromDb.ifEmpty { full }.ifEmpty { profileGames(xml, html) }
         if (full.isEmpty() && games.isEmpty() && note == null) note = t("Oyun listesi boş ya da 'Oyun ayrıntıları' gizli (Steam > Profil > Gizlilik ayarları).", "Games list is empty or 'Game details' is private (Steam > Profile > Privacy settings).")
         Profile(id, tag(xml, "steamID").ifBlank { id }, tag(xml, "avatarFull"), level, games.sortedByDescending { it.minutes },
             partial = full.isEmpty() && fromDb.isEmpty(), gameCount = maxOf(gameCount, games.size), friends = friends, badges = badges,

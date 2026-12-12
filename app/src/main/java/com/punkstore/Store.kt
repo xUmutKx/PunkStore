@@ -427,8 +427,18 @@ class Store(app: Application) : AndroidViewModel(app) {
         steamDb = d; steamDbErr = null
         prefs.edit().putString("steamDbCache", json.encodeToString(SteamDbWeb.Data.serializer(), d)).apply()
         // the SteamDB list stands in for the library when the Steam profile does not give one
-        if (steamProfile?.games.isNullOrEmpty() && d.games.isNotEmpty()) saveOwned(d.games.map { SteamLink.Game(it.appId, it.name, (it.hours * 60).toInt()) })
+        // SteamDB is the default source of the games list: its games join the library (with any the Steam profile gave)
+        if (d.games.isNotEmpty()) saveOwned(mergeGames(d.games.map { SteamLink.Game(it.appId, it.name, (it.hours * 60).toInt()) }, ownedGames))
         fixSteamDbNames(d)
+    }
+    /** One list per game: the first list's name wins unless it is a placeholder; the larger playtime is kept. */
+    private fun mergeGames(a: List<SteamLink.Game>, b: List<SteamLink.Game>): List<SteamLink.Game> {
+        val m = LinkedHashMap<Long, SteamLink.Game>()
+        (a + b).forEach { g ->
+            val o = m[g.appId]
+            m[g.appId] = if (o == null) g else SteamLink.Game(g.appId, if (SteamDbWeb.badName(o.name) || o.name == "?") g.name else o.name, maxOf(o.minutes, g.minutes))
+        }
+        return m.values.sortedByDescending { it.minutes }
     }
     /** Looks up every game's real title in Steam's store (then SteamSpy), a few at a time, remembers them and replaces the scraped ones. */
     private fun fixSteamDbNames(d: SteamDbWeb.Data) {
@@ -443,7 +453,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             val nd = withNames(steamDb ?: d)
             steamDb = nd
             prefs.edit().putString("steamDbCache", json.encodeToString(SteamDbWeb.Data.serializer(), nd)).apply()
-            if (steamProfile?.games.isNullOrEmpty()) saveOwned(nd.games.map { SteamLink.Game(it.appId, it.name, (it.hours * 60).toInt()) })
+            saveOwned(mergeGames(nd.games.map { SteamLink.Game(it.appId, it.name, (it.hours * 60).toInt()) }, ownedGames))
         }
     }
     private val steamPool: List<AppItem> get() = if (showSteam) steamMap.values.toList() else emptyList()
@@ -569,7 +579,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         steamLoading = true; steamAccErr = null
         viewModelScope.launch {
             runCatching { SteamLink.load(who.trim(), if (I18n.isTr) "turkish" else "english") }
-                .onSuccess { p -> steamProfile = p; saveSteam(steamKey, who.trim(), p.id); steamAvatar = p.avatar.ifBlank { null }; prefs.edit().putString("steamAvatar", steamAvatar).apply(); if (p.games.isNotEmpty() && (!p.partial || ownedGames.isEmpty())) saveOwned(p.games) }
+                .onSuccess { p -> steamProfile = p; saveSteam(steamKey, who.trim(), p.id); steamAvatar = p.avatar.ifBlank { null }; prefs.edit().putString("steamAvatar", steamAvatar).apply(); if (p.games.isNotEmpty()) saveOwned(if (p.partial) mergeGames(ownedGames, p.games) else mergeGames(p.games, ownedGames)) }
                 .onFailure { steamAccErr = it.message ?: it.javaClass.simpleName }
             steamLoading = false
         }

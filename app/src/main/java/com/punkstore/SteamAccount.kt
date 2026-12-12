@@ -88,7 +88,7 @@ fun SteamAccountScreen(s: Store, onBack: () -> Unit, onNav: (String) -> Unit = {
                             SteamRow(t("Hesabı değiştir", "Change Account"), s.steamWho.ifBlank { p.id }, onClick = { s.steamLogout() })
                             SteamRow(t("Yenile", "Refresh"), t("Profili ve oyunları yeniden yükle", "Reload profile and games"), dark = true, onClick = { s.loadSteamProfile(s.steamWho.ifBlank { p.id }) }, chevron = false)
                             SteamRow(t("Çıkış yap", "Sign Out"), null, dark = true, onClick = { s.steamLogout() }, chevron = false)
-                            if (!s.steamLoggedIn || s.steamKey.isNotBlank()) SteamKeyBox(s)
+                            if (s.steamKey.isNotBlank()) SteamKeyBox(s)
                             Spacer(Modifier.height(40.dp))
                         }
                     }
@@ -231,9 +231,8 @@ private fun SteamConnect(s: Store, onBack: () -> Unit, onLogin: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             SteamBigButton(if (s.steamLoading) t("Bağlanıyor…", "Connecting…") else t("Profili bağla", "Link profile"), color = Steam.panel2, enabled = who.isNotBlank() && !s.steamLoading) { s.loadSteamProfile(who) }
             s.steamAccErr?.let { Text(it, Modifier.padding(top = 10.dp), color = Color(0xFFE07B53), fontSize = 13.sp) }
-            Text(t("Girişsiz yalnızca profilde görünen (son/çok oynanan) oyunlar gelir; aşağıya bir Web API anahtarı girersen tüm oyunlar gelir. Profil herkese açık olmalı.", "Without signing in only games shown on the profile (recent / most played) are listed; with a Web API key below every game comes. The profile must be public."), Modifier.padding(top = 10.dp), color = Steam.dim, fontSize = 12.sp)
+            Text(t("Tüm oyunlar SteamDB'den gelir; SteamDB doğrulama isterse kutucuğu sen işaretlersin. Profil herkese açık olmalı.", "Every game comes from SteamDB; if SteamDB asks for a check, you tick its box. The profile must be public."), Modifier.padding(top = 10.dp), color = Steam.dim, fontSize = 12.sp)
         }
-        SteamKeyBox(s)
         if (s.steamLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Steam.blue, trackColor = Steam.panel)
         SteamDbCard(s)
         Spacer(Modifier.height(40.dp))
