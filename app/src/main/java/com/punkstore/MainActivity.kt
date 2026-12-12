@@ -33,6 +33,15 @@ class MainActivity : ComponentActivity() {
         store.onForeground()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); takeLink(intent) }
+    /** A Google Play link (market://details?id=…, play.google.com/store/apps/details?id=…) opens that app's page here. */
+    private fun takeLink(i: android.content.Intent?) {
+        val u = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.data ?: return
+        val ok = u.scheme == "market" || (u.host ?: "").endsWith("play.google.com")
+        val pkg = runCatching { u.getQueryParameter("id") }.getOrNull()?.trim()
+        if (ok && !pkg.isNullOrBlank() && pkg.matches(Regex("[A-Za-z0-9_.]+"))) store.linkPkg = pkg
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(applicationContext)
@@ -40,6 +49,7 @@ class MainActivity : ComponentActivity() {
         AutoUpdate.apply(this)
         SteamDbWeb.ctx = applicationContext
         if (android.os.Build.VERSION.SDK_INT >= 33) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        if (savedInstanceState == null) takeLink(intent)
         setContent {
             PunkTheme(store.design, store.dark, store.amoled) {
                 val d = androidx.compose.ui.platform.LocalDensity.current
@@ -91,6 +101,13 @@ fun Root(s: Store) {
         }
     }
     LaunchedEffect(openPkg) { openPkg?.let { s.noteView(it) } }
+    // Google Play link from outside: find the app (catalog, then Play / Aptoide) and open its page
+    LaunchedEffect(s.linkPkg) {
+        val p = s.linkPkg ?: return@LaunchedEffect
+        s.linkPkg = null
+        if (s.anyPkg(p) == null) runCatching { s.openByPackage(p) }
+        nav("app:$p")
+    }
     val app = openPkg?.let { s.byPkg(it) ?: s.anyPkg(it) }?.takeIf { it.source != "LOCAL" }
     BackHandler(enabled = overlay != null || achScreen || steamAcc || about || login || app != null || category != null || wishlist || settings || nativePage != null) {
         when { overlay != null -> overlay = null; achScreen -> achScreen = false; steamAcc -> steamAcc = false; about -> about = false; login -> login = false; nativePage != null -> nativePage = null; app != null -> openPkg = null; wishlist -> wishlist = false; settings -> settings = false; else -> category = null }

@@ -157,13 +157,10 @@ fun SteamMenu(s: Store, onNav: (String) -> Unit) {
         MenuItem("wishlist", Icons.Filled.Favorite, t("İstek listesi", "Wishlist"), s.wishlist.size),
         MenuItem("steam", Icons.Filled.SportsEsports, "Steam"),
         MenuItem("achievements", Icons.Filled.EmojiEvents, t("Başarımlar", "Achievements")),
-        MenuItem("profile", Icons.Filled.Person, t("Profil", "Profile")),
     )
     val more = listOf(
-        MenuItem("daily", Icons.Filled.WbSunny, t("Günün uygulaması", "App of the day")),
         MenuItem("random", Icons.Filled.Casino, t("Rastgele uygulama", "Random app")),
         MenuItem("refresh", Icons.Filled.Refresh, t("Kataloğu yenile", "Refresh catalog")),
-        MenuItem("tournaments", Icons.Filled.EmojiEvents, t("Play turnuvaları", "Play tournaments")),
         MenuItem("settings", Icons.Filled.Settings, t("Ayarlar", "Settings")),
         MenuItem("about", Icons.Filled.Info, t("Bilgi", "About")),
     )

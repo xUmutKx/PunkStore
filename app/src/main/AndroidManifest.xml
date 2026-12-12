@@ -21,10 +21,26 @@
         android:label="Punk Store"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.Punk">
-        <activity android:name=".MainActivity" android:label="Punk&#10;Store" android:exported="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".MainActivity" android:launchMode="singleTask" android:label="Punk&#10;Store" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Google Play links open in Punk Store -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="market" android:host="details" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="play.google.com" />
+                <data android:pathPrefix="/store/apps/details" />
             </intent-filter>
         </activity>
         <activity android:name=".CrashReportActivity" android:process=":crash" android:exported="false" android:excludeFromRecents="true"

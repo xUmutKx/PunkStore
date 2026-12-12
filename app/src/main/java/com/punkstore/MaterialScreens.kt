@@ -31,7 +31,6 @@ fun MaterialMenu(s: Store, onNav: (String) -> Unit) {
         MatItem("profile", Icons.Filled.Person, t("Profil", "Profile")),
     )
     val more = listOf(
-        MatItem("daily", Icons.Filled.WbSunny, t("Günün uygulaması", "App of the day")),
         MatItem("random", Icons.Filled.Casino, t("Rastgele uygulama", "Random app")),
         MatItem("refresh", Icons.Filled.Refresh, t("Kataloğu yenile", "Refresh catalog")),
         MatItem("settings", Icons.Filled.Settings, t("Ayarlar", "Settings")),

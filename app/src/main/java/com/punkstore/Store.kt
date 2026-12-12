@@ -518,8 +518,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun changeHaptic(v: Boolean) { haptic = v; prefs.edit().putBoolean("haptic", v).apply() }
     suspend fun openByPackage(p: String): String? {
         byPkg(p)?.let { return it.pkg }
-        val a = runCatching { PlayRepo.detail(getApplication(), p) }.getOrNull() ?: return null
-        addPlay(listOf(a)); return a.pkg
+        runCatching { PlayRepo.detail(getApplication(), p) }.getOrNull()?.let { a -> addPlay(listOf(a)); return a.pkg }
+        // not on Play (removed, region locked): Aptoide
+        val b = runCatching { AptoideRepo.byPackage(p) }.getOrNull() ?: return null
+        aptoideMap = aptoideMap + (b.pkg to b); return b.pkg
     }
     fun exportJson(): String = buildJsonObject {
         put("app", "PunkStore"); put("name", userName); put("wishlist", JsonArray(wishlist.map { JsonPrimitive(it) })); put("library", JsonArray(libAdded.map { JsonPrimitive(it) }))
@@ -1109,6 +1111,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             .distinctBy { "${it.source}:${it.extra["repo"].orEmpty()}:${it.apkUrl.ifBlank { it.extra["ref"] ?: it.pkg }}" }
     }
     /** Bilinen her kaynaktan (katalog, kayıtlı, cihaz) */
+    /** A package a Google Play link asked to open; the UI opens it and clears it. */
+    var linkPkg by mutableStateOf<String?>(null)
     fun anyPkg(pkg: String) = byPkg(pkg) ?: resolve(pkg) ?: localApps.firstOrNull { it.pkg == pkg } ?: steamOwned.firstOrNull { it.pkg == pkg }
 
     /** İndir + kur: kuyruğa alır (devam ettirme, yeniden deneme, doğrulama Downloads.kt'de). */

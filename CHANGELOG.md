@@ -9,10 +9,12 @@
 - Widgets: the store's logo, a Steam style accent and the icons of the apps waiting for an update; "My apps" shows each app's own icon.
 - App and game pages take screenshots, banner and description from Google Play or Aptoide when their own list has none.
 - Search: misspelt words are put right ("stram" finds Steam), and well-known apps (Steam, WhatsApp, Telegram...) show first at once.
+- Signed in to Steam, your Steam picture is your profile picture.
+- The filter panel looks like Steam's store: boxes with header bars, blue selection, a price slider, "hide items on my wishlist", and a tag filter with counts (tick to keep, "−" to leave out, search for more tags).
+- The search tab opens with the box focused and the keyboard up.
+- Google Play links (play.google.com and market://) can open in Punk Store, straight on the app's page.
+- Menu: "App of the day", "Play tournaments" and "Profile" (it is at the top right) are gone.
 
-- Steam'e giriş yapınca Steam profil fotoğrafı her yerde profil resmi olarak görünüyor.
-- Filtre paneli Steam mağazasındaki gibi: başlık şeritli kutular, mavi seçim, fiyat kaydırıcısı, istek listesini gizle, sayılı etiket filtresi (dahil et / "−" ile hariç tut, etiket arama).
-- Arama sekmesi açılınca arama kutusu hemen odaklanıyor ve klavye açılıyor.
 ## 1.0
 - Crash and "not responding" reports: when the store crashes or freezes, a "Send bug report" screen opens at once (in a process of its own, so it shows even while the store is dying or stuck). It opens the GitHub new-issue page with the device, version and log filled in, or shares / copies the report. A crash in the background, or a freeze Android ended, shows it on the next start.
 - Fix crashes while several updates download at once (#6): download progress from the two download threads changed the UI's state directly; it now goes through the UI thread.
