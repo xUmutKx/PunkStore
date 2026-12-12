@@ -361,9 +361,13 @@ fun SettingsScreen(s: Store, onGoogleLogin: () -> Unit = {}, onAbout: () -> Unit
         SectionTitle(t("İndirmeler", "Downloads"), s, Modifier.padding(0.dp))
         Row(verticalAlignment = Alignment.CenterVertically) { Text(t("Kurulumdan sonra APK'yı sil", "Delete APK after install"), Modifier.weight(1f)); Switch(s.deleteApk, { s.changeDeleteApk(it) }) }
         Row(verticalAlignment = Alignment.CenterVertically) { Text(t("Yalnızca Wi-Fi'de indir", "Download on Wi-Fi only"), Modifier.weight(1f)); Switch(s.wifiOnly, { s.changeWifiOnly(it) }) }
+        DownloadLimits(s)
         OutlinedButton({ s.clearCache() }) { Text(t("İndirme önbelleğini temizle", "Clear download cache")) }
         SectionTitle(t("Güncellemeler", "Updates"), s, Modifier.padding(0.dp))
         Row(verticalAlignment = Alignment.CenterVertically) { Text(t("Otomatik denetle ve bildir", "Auto-check and notify"), Modifier.weight(1f)); Switch(s.autoCheck, { s.changeAutoCheck(it) }) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Text(t("Arka planda otomatik güncelle", "Update automatically in the background"), Modifier.weight(1f)); Switch(s.bgUpdate, { s.changeBgUpdate(it) }) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(t("Yalnızca gece güncelle", "Update only at night")); Text(t("Şarjdayken ve Wi-Fi'deyken, gece 1 ile 7 arası", "While charging on Wi-Fi, 1 to 7 at night"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(s.nightOnly, { s.changeNightOnly(it) }) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(t("İndirim alarmı", "Sale alarm")); Text(t("İstek listendeki Steam oyunu indirime girince bildirim", "A notification when a Steam game on your wishlist goes on sale"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(s.priceAlarm, { s.changePriceAlarm(it) }) }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(t("Sıklık:", "Every:")); listOf(1, 3, 6, 12, 24).forEach { h -> FilterChip(s.intervalH == h, { s.changeInterval(h) }, { Text("${h}${t("sa", "h")}") }) }
         }
@@ -393,6 +397,8 @@ fun SettingsScreen(s: Store, onGoogleLogin: () -> Unit = {}, onAbout: () -> Unit
         OutlinedButton({ s.refresh() }) { Text(t("Kataloğu yenile", "Refresh catalog")) }
         SectionTitle(t("Sorun giderme", "Troubleshooting"), s, Modifier.padding(0.dp))
         OutlinedButton({ showCrashLog = true }) { Text(t("Hata kayıtlarını görüntüle", "View crash log")) }
+        SectionTitle(t("Uygulama listesini taşı", "Move your app list"), s, Modifier.padding(0.dp))
+        ListMovePanel(s)
         SectionTitle(t("Yedek", "Backup"), s, Modifier.padding(0.dp))
         Text(t("Ayarlar, istek listesi, kütüphane, favoriler ve koleksiyonlar tek bir metin olarak dışa/içe aktarılır.", "Settings, wishlist, library, pins and collections export/import as one text."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton({ onNav("backup") }) { Text(t("Dışa / içe aktar", "Export / import")) }
@@ -449,6 +455,9 @@ fun DetailScreen(s: Store, item: AppItem, onBack: () -> Unit) {
                 if (!s.isInstalled(a)) OutlinedButton({ s.toggleLibrary(a) }, Modifier) { Text(if (a.pkg in s.libAdded) t("✓ Kütüphanede", "✓ In library") else t("Kütüphaneye ekle", "Add to library")) }
                 if (!s.isInstalled(a)) OutlinedButton({ s.toggleWish(a) }, Modifier) { Text(if (s.isWished(a)) t("♥ İstek listesinde", "♥ On wishlist") else t("İstek listesine ekle", "Add to wishlist")) }
                 OutlinedButton({ ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${a.name} — https://play.google.com/store/apps/details?id=${a.pkg}"), null)) }, Modifier) { Text(t("Paylaş", "Share")) }
+                var qrOpen by remember { mutableStateOf(false) }
+                OutlinedButton({ qrOpen = true }, Modifier) { Text("QR") }
+                if (qrOpen) QrDialog(s, Qr.appLink(a), a.name) { qrOpen = false }
                 if (s.isInstalled(a)) OutlinedButton({ s.uninstall(ctx, a.pkg) }, Modifier) { Text(t("Kaldır", "Uninstall")) }
             }
             // the store keeps this app's updates off (background updates and the update list skip it)
@@ -465,6 +474,8 @@ fun DetailScreen(s: Store, item: AppItem, onBack: () -> Unit) {
             }
             SectionTitle(t("Hakkında", "About"), s, Modifier.padding(0.dp).padding(top = 12.dp))
             Text(a.description.ifBlank { a.summary }.replace(Regex("<[^>]+>"), "").trim(), color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
+            SectionTitle(t("Gizlilik", "Privacy"), s, Modifier.padding(0.dp).padding(top = 12.dp))
+            TrackerScan(s, a)
             SectionTitle(t("Bilgi", "Information"), s, Modifier.padding(0.dp).padding(top = 12.dp))
             listOf(t("Sürüm", "Version") to "${a.versionName} (${a.versionCode})", t("Boyut", "Size") to sizeText(a.apkSize), t("Güncellendi", "Updated") to df.format(Date(a.updated)), t("Eklendi", "Added") to df.format(Date(a.added)), t("Kaynak", "Source") to if (a.source == "PLAY") "Google Play" else "F-Droid").forEach { (k, v) ->
                 Row(Modifier.padding(vertical = 3.dp)) { Text(k, Modifier.width(110.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp); Text(v, fontSize = 13.sp) }

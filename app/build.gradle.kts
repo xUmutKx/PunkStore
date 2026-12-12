@@ -76,6 +76,7 @@ dependencies {
     // the APK sites (APKCombo, APKMirror, AN1 ...) are read as HTML
     implementation("org.jsoup:jsoup:1.18.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.gitlab.AuroraOSS:gplayapi:3.6.3")
     // the delivery data of Play (its compressed files) is read directly: its protobuf classes have to be on the compile path too (gplayapi keeps them to run time)
     implementation("com.google.protobuf:protobuf-javalite:4.34.1")

@@ -75,7 +75,10 @@ class DownloadQueue(private val s: Store) {
     /** Apps asked for as a file in Downloads (not installed). */
     private val saveOnly = mutableSetOf<String>()
     fun wasSave(pkg: String) = synchronized(saveOnly) { pkg in saveOnly }
-    private val sem = Semaphore(2)
+    // how many download at once comes from the settings (1..5); a change takes effect for the next downloads
+    private var semN = 0
+    private var semV = Semaphore(2)
+    private val sem: Semaphore get() { val n = DlLimit.parallel(ctx); if (n != semN) { semN = n; semV = Semaphore(n) }; return semV }
     private val ctx: Context get() = s.getApplication()
     private val prefs get() = ctx.getSharedPreferences("punk", Context.MODE_PRIVATE)
 
@@ -498,7 +501,7 @@ class DownloadQueue(private val s: Store) {
                             while (true) {
                                 coroutineContext.ensureActive()
                                 val n = i.read(buf); if (n < 0) break
-                                o.write(buf, 0, n); have += n; onBytes(have)
+                                o.write(buf, 0, n); have += n; onBytes(have); DlLimit.take(n)
                             }
                         }
                     }

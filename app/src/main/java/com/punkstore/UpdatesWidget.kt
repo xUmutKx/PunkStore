@@ -79,8 +79,9 @@ object PunkWidgets {
         if (kind == "repos") {
             val v = RemoteViews(c.packageName, R.layout.widget_repos)
             v.setInt(R.id.wr_root, "setBackgroundResource", bg)
+            v.setInt(R.id.wr_head, "setBackgroundResource", if (material) R.drawable.widget_head_material else R.drawable.widget_head_steam)
             v.setTextColor(R.id.wr_title, accent)
-            v.setTextViewText(R.id.wr_title, "Punk Store")
+            v.setTextViewText(R.id.wr_title, t("UYGULAMALARIM", "MY APPS"))
             val rows = (sp.getString("gh_list", "") ?: "").lines().filter { it.isNotBlank() }
             val pic = icon(c)
             val ok = if (material) accent else 0xFF5BA32B.toInt()
@@ -95,7 +96,7 @@ object PunkWidgets {
                 val own = r?.getOrNull(3)?.takeIf { it.isNotBlank() }?.let { appIcon(c, it) }
                 val img = own ?: pic
                 v.setViewVisibility(icons[i], if (r != null && img != null) android.view.View.VISIBLE else android.view.View.GONE)
-                if (r != null && img != null) v.setImageViewBitmap(icons[i], img)
+                if (r != null && img != null) { v.setImageViewBitmap(icons[i], img); v.setInt(icons[i], "setBackgroundResource", if (material) R.drawable.widget_tile_material else R.drawable.widget_tile_steam) }
                 val st = r?.getOrNull(2).orEmpty()
                 v.setTextViewText(states[i], when (st) { "ok" -> "✓ " + t("kurulu", "installed"); "update" -> t("güncelle", "update"); "not" -> t("kurulu değil", "not installed"); else -> "" })
                 v.setTextColor(states[i], when (st) { "ok" -> ok; "update" -> 0xFFE8A33D.toInt(); else -> sub })
@@ -105,8 +106,10 @@ object PunkWidgets {
         }
         val v = RemoteViews(c.packageName, R.layout.widget_updates)
         v.setInt(R.id.wu_root, "setBackgroundResource", bg)
-        v.setTextColor(R.id.wu_title, accent); v.setTextColor(R.id.wu_count, text); v.setTextColor(R.id.wu_sub, sub)
-        v.setInt(R.id.wu_bar, "setBackgroundColor", if (material) accent else 0xFF5BA32B.toInt())
+        v.setInt(R.id.wu_head, "setBackgroundResource", if (material) R.drawable.widget_head_material else R.drawable.widget_head_steam)
+        v.setTextColor(R.id.wu_title, accent); v.setTextColor(R.id.wu_count, text); v.setTextColor(R.id.wu_sub, sub); v.setTextColor(R.id.wu_time, sub)
+        v.setInt(R.id.wu_all, "setBackgroundResource", if (material) R.drawable.widget_btn_material else R.drawable.widget_btn_steam)
+        v.setTextColor(R.id.wu_all, if (material) c.getColor(R.color.wm_surface) else Color.WHITE)
         val slots = intArrayOf(R.id.wu_a1, R.id.wu_a2, R.id.wu_a3, R.id.wu_a4, R.id.wu_a5)
         // the icons of the apps that wait for an update (as the Steam client shows the games in its queue)
         val pkgs = if (kind == "downloads") emptyList() else (sp.getString("updates_pkgs", "") ?: "").split(',').filter { it.isNotBlank() }
@@ -114,20 +117,28 @@ object PunkWidgets {
         slots.forEachIndexed { i, id ->
             val b = pics.getOrNull(i)
             v.setViewVisibility(id, if (b != null) android.view.View.VISIBLE else android.view.View.GONE)
-            if (b != null) v.setImageViewBitmap(id, b)
+            if (b != null) { v.setImageViewBitmap(id, b); v.setInt(id, "setBackgroundResource", if (material) R.drawable.widget_tile_material else R.drawable.widget_tile_steam) }
         }
         v.setViewVisibility(R.id.wu_apps, if (pics.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
+        v.setViewVisibility(R.id.wu_all, android.view.View.GONE)
+        v.setTextViewText(R.id.wu_time, "")
         if (kind == "downloads") {
-            v.setTextViewText(R.id.wu_title, t("İndirme", "Downloads"))
+            v.setTextViewText(R.id.wu_title, t("İNDİRMELER", "DOWNLOADS"))
             v.setTextViewText(R.id.wu_count, java.text.NumberFormat.getInstance().format(sp.getLong("gh_downloads", 0L)))
             v.setTextViewText(R.id.wu_sub, t("${sp.getInt("gh_apps", 0)} uygulamam", "across ${sp.getInt("gh_apps", 0)} apps"))
         } else {
             val n = sp.getInt("updates_n", 0)
             val last = sp.getLong("lastCheck", 0L)
-            v.setTextViewText(R.id.wu_title, "Punk Store")
+            v.setTextViewText(R.id.wu_title, "PUNK STORE")
             v.setTextViewText(R.id.wu_count, n.toString())
-            v.setTextViewText(R.id.wu_sub, (if (n == 1) t("güncelleme bekliyor", "update waiting") else t("güncelleme bekliyor", "updates waiting")) +
-                (if (last > 0) " · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(last)) else ""))
+            v.setTextViewText(R.id.wu_sub, if (n == 0) t("her şey güncel", "all up to date") else if (n == 1) t("güncelleme bekliyor", "update waiting") else t("güncelleme bekliyor", "updates waiting"))
+            if (last > 0) v.setTextViewText(R.id.wu_time, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(last)))
+            // "Update all": opens the store, which queues every waiting update
+            if (n > 0) {
+                v.setViewVisibility(R.id.wu_all, android.view.View.VISIBLE)
+                v.setTextViewText(R.id.wu_all, if (material) t("Tümünü güncelle", "Update all") else t("TÜMÜNÜ GÜNCELLE", "UPDATE ALL"))
+                v.setOnClickPendingIntent(R.id.wu_all, PendingIntent.getActivity(c, 7, Intent(c, MainActivity::class.java).setAction(MainActivity.UPDATE_ALL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            }
         }
         v.setOnClickPendingIntent(R.id.wu_root, open(c))
         return v

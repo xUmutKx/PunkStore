@@ -99,7 +99,7 @@ data class IndexShots(val phone: Map<String, List<IndexFile>> = emptyMap(), val 
 data class IndexFile(val name: String = "")
 
 @Serializable
-data class IndexVer(val file: IndexVerFile = IndexVerFile(), val manifest: IndexManifest = IndexManifest(), val antiFeatures: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()))
+data class IndexVer(val file: IndexVerFile = IndexVerFile(), val manifest: IndexManifest = IndexManifest(), val antiFeatures: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()), val whatsNew: Map<String, String> = emptyMap())
 
 @Serializable
 data class IndexVerFile(val name: String = "", val sha256: String = "", val size: Long = 0)

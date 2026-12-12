@@ -19,20 +19,30 @@ import java.io.File
 object AutoUpdate {
     private const val JOB = 4201
     private fun prefs(c: Context) = c.getSharedPreferences("punk", Context.MODE_PRIVATE)
-    fun enabled(c: Context) = prefs(c).getBoolean("bgUpdate", false)
+    fun bg(c: Context) = prefs(c).getBoolean("bgUpdate", false)
+    /** The job runs for background updates, and for the sale alarm of the wishlist. */
+    fun enabled(c: Context) = bg(c) || PriceAlarm.on(c)
 
     fun apply(c: Context) {
         val js = c.getSystemService(JobScheduler::class.java)
         if (!enabled(c)) { js.cancel(JOB); return }
-        val hours = prefs(c).getInt("intervalH", 3).coerceAtLeast(1)
+        // night updates: hourly, only while charging on Wi-Fi; the hour itself is checked in run()
+        val night = bg(c) && NightUpdate.on(c)
+        val hours = if (night) 1 else prefs(c).getInt("intervalH", 3).coerceAtLeast(1)
         js.schedule(JobInfo.Builder(JOB, ComponentName(c, UpdateJobService::class.java))
-            .setRequiredNetworkType(if (Cfg.wifiOnly(c)) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
-            .setRequiresBatteryNotLow(true).setPersisted(true)
+            .setRequiredNetworkType(if (night || Cfg.wifiOnly(c)) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+            .setRequiresBatteryNotLow(!night).setRequiresCharging(night).setPersisted(true)
             .setPeriodic(maxOf(hours * 3600_000L, JobInfo.getMinPeriodMillis())).build())
     }
 
-    /** Katalogla karşılaştırıp kurulu ama eskimiş uygulamaları güncelle. */
     suspend fun run(c: Context) {
+        DlLimit.load(c)
+        if (bg(c) && NightUpdate.nowOk(c)) runCatching { updates(c) }
+        runCatching { PriceAlarm.check(c) }
+    }
+
+    /** Katalogla karşılaştırıp kurulu ama eskimiş uygulamaları güncelle. */
+    private suspend fun updates(c: Context) {
         val pm = c.packageManager
         var selfLast: AppItem? = null
         val queryFlags = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS

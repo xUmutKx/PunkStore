@@ -46,7 +46,7 @@ enum class Design(val steam: Boolean) { STEAM(true), STEAM2013(true), STEAM2006(
 class Store(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("punk", Context.MODE_PRIVATE)
     init {
-        GitHubRepo.cache = prefs; Mirrors.prefs = prefs
+        GitHubRepo.cache = prefs; Mirrors.prefs = prefs; DlLimit.load(app)
         prefs.edit().remove("gh_rushiranpise/helper-for-morphe").apply()
     }
 
@@ -274,6 +274,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                     val mine = installedPlayCandidates(ctx, known)
                     mine.chunked(40).forEach { addPlay(PlayRepo.details(ctx, it)) }
                 }
+                viewModelScope.launch { runCatching { PriceAlarm.check(getApplication()) } }
                 runCatching { checkOrphans(ctx, force) }
                 runCatching { selfUpdate = Updater.checkSelf(ctx, installed[ctx.packageName] ?: 0L) }
                 lastCheck = System.currentTimeMillis(); prefs.edit().putLong("lastCheck", lastCheck).apply()
@@ -1111,6 +1112,43 @@ class Store(app: Application) : AndroidViewModel(app) {
             .distinctBy { "${it.source}:${it.extra["repo"].orEmpty()}:${it.apkUrl.ifBlank { it.extra["ref"] ?: it.pkg }}" }
     }
     /** Bilinen her kaynaktan (katalog, kayıtlı, cihaz) */
+    /** A list of apps from a QR code or link (punkstore://list): the UI offers to install the missing ones. */
+    var linkList by mutableStateOf<List<String>?>(null)
+    /** The widget's "Update all" was pressed: every waiting update is queued once the check is done. */
+    var updateAllReq by mutableStateOf(false)
+
+    // 1.01: download settings, night updates, sale alarm
+    var dlParallel by mutableStateOf(DlLimit.parallel(app)); private set
+    var dlLimitKB by mutableStateOf(DlLimit.kbps(app)); private set
+    fun changeDlParallel(n: Int) { dlParallel = n; prefs.edit().putInt("dlParallel", n).apply() }
+    fun changeDlLimit(kb: Int) { dlLimitKB = kb; prefs.edit().putInt("dlLimitKB", kb).apply(); DlLimit.load(getApplication()) }
+    var nightOnly by mutableStateOf(NightUpdate.on(app)); private set
+    fun changeNightOnly(v: Boolean) { nightOnly = v; prefs.edit().putBoolean("nightOnly", v).apply(); AutoUpdate.apply(getApplication()) }
+    var priceAlarm by mutableStateOf(PriceAlarm.on(app)); private set
+    fun changePriceAlarm(v: Boolean) { priceAlarm = v; prefs.edit().putBoolean("priceAlarm", v).apply(); AutoUpdate.apply(getApplication()) }
+
+    /** The release notes of [a]'s new version: its own, else Google Play's, else Aptoide's. */
+    suspend fun whatsNew(a: AppItem): String {
+        a.extra["whatsNew"]?.takeIf { it.isNotBlank() }?.let { return it }
+        val ctx = getApplication<Application>()
+        val real = ghReal(a.pkg)
+        if (isForgePkg(a.pkg) || a.source in setOf("GITHUB", "GITLAB", "CODEBERG", "OBTAINIUM")) return a.description.substringAfter("\n\n", "").trim()
+        kotlinx.coroutines.withTimeoutOrNull(8_000L) { runCatching { PlayRepo.detail(ctx, real) }.getOrNull() }?.extra?.get("whatsNew")?.takeIf { it.isNotBlank() }?.let { return it }
+        return runCatching { AptoideRepo.byPackage(real) }.getOrNull()?.extra?.get("whatsNew").orEmpty()
+    }
+
+    /** Installs the apps of an imported list that are not on the phone (found on Play, else Aptoide). */
+    fun installList(pkgs: List<String>, ctx: Context) {
+        viewModelScope.launch {
+            var n = 0
+            pkgs.filter { !installed.containsKey(it) }.forEach { p ->
+                val k = runCatching { openByPackage(p) }.getOrNull() ?: return@forEach
+                anyPkg(k)?.let { getOrUpdate(it, ctx); n++ }
+            }
+            report(t("$n uygulama kuyruğa alındı", "$n apps queued"))
+        }
+    }
+
     /** A package a Google Play link asked to open; the UI opens it and clears it. */
     var linkPkg by mutableStateOf<String?>(null)
     fun anyPkg(pkg: String) = byPkg(pkg) ?: resolve(pkg) ?: localApps.firstOrNull { it.pkg == pkg } ?: steamOwned.firstOrNull { it.pkg == pkg }

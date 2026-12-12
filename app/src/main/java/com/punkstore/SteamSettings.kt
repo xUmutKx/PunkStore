@@ -97,11 +97,14 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
             SteamRow(t("İndirmeler", "Downloads"), t("Kuyruk, duraklat / sürdür, geçmiş", "Queue, pause / resume, history"), Icons.Filled.Download, onClick = { onNav("downloads") })
             SteamSwitchRow(t("Kurulumdan sonra APK'yı sil", "Delete APK after install"), on = s.deleteApk) { s.changeDeleteApk(it) }
             SteamSwitchRow(t("Yalnızca Wi-Fi'de indir", "Download on Wi-Fi only"), on = s.wifiOnly) { s.changeWifiOnly(it) }
+            DownloadLimits(s)
             SteamRow(t("İndirme önbelleğini temizle", "Clear download cache"), t("Yarım kalan indirmeler de silinir", "Also removes partial downloads"), Icons.Filled.DeleteSweep, onClick = { s.clearCache() }, chevron = false)
 
             SteamSection(t("Güncellemeler", "Updates"))
             SteamSwitchRow(t("Otomatik denetle ve bildir", "Auto-check and notify"), on = s.autoCheck) { s.changeAutoCheck(it) }
             SteamSwitchRow(t("Arka planda otomatik güncelle", "Update apps automatically in the background"), t("Uygulama kapalıyken güncellemeleri indirir ve kurar. Root ya da bu uygulamanın kurduğu uygulamalarda onaysız; diğerlerinde sistem onay ister.", "Downloads and installs updates while the app is closed. Silent with root or for apps this store installed; otherwise Android asks to confirm."), s.bgUpdate) { s.changeBgUpdate(it) }
+            SteamSwitchRow(t("Yalnızca gece güncelle", "Update only at night"), t("Arka plan güncellemeleri şarjdayken ve Wi-Fi'deyken, gece 1 ile 7 arasında çalışır.", "Background updates run while charging on Wi-Fi, between 1 and 7 at night."), s.nightOnly) { s.changeNightOnly(it) }
+            SteamSwitchRow(t("İndirim alarmı", "Sale alarm"), t("İstek listendeki bir Steam oyunu indirime girince bildirim gelir.", "A notification when a Steam game on your wishlist goes on sale."), s.priceAlarm) { s.changePriceAlarm(it) }
             SteamSwitchRow(t("Devre dışı uygulamaları da güncelle", "Update disabled apps too"), t("Kapalıyken devre dışı uygulamalar listede görünür ama güncellenmez.", "When off, disabled apps are listed but not updated."), s.updateDisabled) { s.changeUpdateDisabled(it) }
             Row(Modifier.fillMaxWidth().background(Steam.panel).padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Sıklık", "Every"), color = Steam.dim, fontSize = 15.sp)
@@ -143,6 +146,8 @@ fun SteamSettingsScreen(s: Store, onBack: () -> Unit, onGoogleLogin: () -> Unit,
             SteamRow("F-Droid", "${s.fdroid.size} " + t("uygulama", "apps"), chevron = false)
             SteamRow(t("Kataloğu yenile", "Refresh catalog"), null, Icons.Filled.Refresh, onClick = { s.refresh() }, chevron = false)
             SteamRow(t("Hata kayıtları", "Crash log"), t("Son hata kayıtlarını görüntüle veya kopyala", "View or copy recent crash logs"), Icons.Filled.BugReport, onClick = { showCrashLog = true })
+            SteamSection(t("Uygulama listesini taşı", "Move your app list"))
+            Box(Modifier.fillMaxWidth().background(Steam.panel)) { ListMovePanel(s) }
             SteamRow(t("Yedekle / geri yükle", "Backup / restore"), t("Ayarlar, istek listesi, kütüphane, koleksiyonlar", "Settings, wishlist, library, collections"), Icons.Filled.Backup, onClick = { onNav("backup") })
 
             SteamSection(t("Hakkında", "About"))

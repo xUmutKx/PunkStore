@@ -26,6 +26,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- punkstore://list?p=… (QR code of an app list) and punkstore://app/<package> -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="punkstore" />
+            </intent-filter>
             <!-- Google Play links open in Punk Store -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

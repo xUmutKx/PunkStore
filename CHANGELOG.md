@@ -14,6 +14,14 @@
 - The search tab opens with the box focused and the keyboard up.
 - Google Play links (play.google.com and market://) can open in Punk Store, straight on the app's page.
 - Menu: "App of the day", "Play tournaments" and "Profile" (it is at the top right) are gone.
+- What's new: every waiting update shows its release notes (F-Droid, Google Play, GitHub; fetched when opened if the list had none).
+- Night updates: background updates can run only while charging on Wi-Fi, between 1 and 7 at night.
+- Move your app list: export the apps on the phone to a file, import it on a new phone and install the missing ones in one go, or share the list as a QR code (punkstore://list).
+- Tracker scan: for an installed app the page lists the known tracker and ad libraries found in its code and the sensitive permissions it asks for.
+- Download settings: how many downloads run at once (1 to 5) and a speed limit.
+- Widgets: a new Steam style look (header strip, icon tiles) and an "Update all" button on the updates widget.
+- Sale alarm: a notification when a Steam game on the wishlist goes on sale.
+- QR codes: every app page can show its link as a QR code.
 
 ## 1.0
 - Crash and "not responding" reports: when the store crashes or freezes, a "Send bug report" screen opens at once (in a process of its own, so it shows even while the store is dying or stuck). It opens the GitHub new-issue page with the device, version and log filled in, or shares / copies the report. A crash in the background, or a freeze Android ended, shows it on the next start.

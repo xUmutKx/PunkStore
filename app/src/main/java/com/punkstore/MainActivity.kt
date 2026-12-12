@@ -35,8 +35,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); takeLink(intent) }
     /** A Google Play link (market://details?id=…, play.google.com/store/apps/details?id=…) opens that app's page here. */
+    companion object { const val UPDATE_ALL = "com.punkstore.action.UPDATE_ALL" }
     private fun takeLink(i: android.content.Intent?) {
+        if (i?.action == UPDATE_ALL) { store.updateAllReq = true; return }
         val u = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.data ?: return
+        // punkstore://app/<package> (sale alarm, shares) and punkstore://list?p=a,b,c (QR code of an app list)
+        if (u.scheme == "punkstore") {
+            when (u.host) {
+                "list" -> AppList.linkPkgs(u).takeIf { it.isNotEmpty() }?.let { store.linkList = it }
+                "app" -> u.path?.trim('/')?.takeIf { it.isNotBlank() && it.matches(Regex("[A-Za-z0-9_.:]+")) }?.let { store.linkPkg = it }
+            }
+            return
+        }
         val ok = u.scheme == "market" || (u.host ?: "").endsWith("play.google.com")
         val pkg = runCatching { u.getQueryParameter("id") }.getOrNull()?.trim()
         if (ok && !pkg.isNullOrBlank() && pkg.matches(Regex("[A-Za-z0-9_.]+"))) store.linkPkg = pkg
@@ -108,6 +118,16 @@ fun Root(s: Store) {
         if (s.anyPkg(p) == null) runCatching { s.openByPackage(p) }
         nav("app:$p")
     }
+    // the widget's "Update all": wait for the check to finish, then queue every update
+    val ctxR = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(s.updateAllReq) {
+        if (!s.updateAllReq) return@LaunchedEffect
+        tab = Tab.UPDATES; openPkg = null
+        kotlinx.coroutines.withTimeoutOrNull(90_000L) { kotlinx.coroutines.delay(1500); while (s.checking) kotlinx.coroutines.delay(500) }
+        s.updateItems.forEach { s.getOrUpdate(it, ctxR) }
+        s.updateAllReq = false
+    }
+    s.linkList?.let { l -> ImportListDialog(s, l) { s.linkList = null } }
     val app = openPkg?.let { s.byPkg(it) ?: s.anyPkg(it) }?.takeIf { it.source != "LOCAL" }
     BackHandler(enabled = overlay != null || achScreen || steamAcc || about || login || app != null || category != null || wishlist || settings || nativePage != null) {
         when { overlay != null -> overlay = null; achScreen -> achScreen = false; steamAcc -> steamAcc = false; about -> about = false; login -> login = false; nativePage != null -> nativePage = null; app != null -> openPkg = null; wishlist -> wishlist = false; settings -> settings = false; else -> category = null }

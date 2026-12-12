@@ -178,6 +178,7 @@ object PlayRepo {
         screenshots = a.screenshots.map { it.url }.filter { it.isNotBlank() }.take(15),
         web = a.developerWebsite, source = "PLAY", offerType = a.offerType,
         rating = a.rating.average, ads = a.containsAds, nonFree = true, banner = runCatching { a.coverArtwork.url }.getOrDefault("").orEmpty().ifBlank { a.screenshots.firstOrNull { it.width > it.height }?.url.orEmpty() }, developer = a.developerName, installs = a.downloadString, updated = runCatching { java.text.SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH).parse(a.updatedOn)?.time ?: 0L }.getOrDefault(0L), tags = a.tags.map { it.name }.take(8), price = if (a.isFree) "" else a.price, discount = playDiscount(a), origPrice = playOrig(a),
+        extra = a.changes.takeIf { it.isNotBlank() }?.let { mapOf("whatsNew" to it) } ?: emptyMap(),
     )
 
     suspend fun search(c: Context, q: String): List<AppItem> = withAuth(c) { au ->

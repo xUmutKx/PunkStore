@@ -142,7 +142,7 @@ object GitHubRepo {
                     apkUrl = apk.s("browser_download_url"), apkSize = apk["size"]?.jsonPrimitive?.longOrNull ?: 0L,
                     versionName = rel.s("tag_name"), web = "https://github.com/$full", source = "GITHUB", developer = full.substringBefore('/'),
                     installs = (apk["download_count"]?.jsonPrimitive?.longOrNull ?: 0L).let { if (it > 0) "$it downloads" else "" },
-                    extra = mapOf("repo" to full),
+                    extra = mapOf("repo" to full, "whatsNew" to rel.s("body").take(1500)),
                 ).also { remember(full, it) }
             } catch (e: CancellationException) {
                 throw e

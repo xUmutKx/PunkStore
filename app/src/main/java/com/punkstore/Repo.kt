@@ -152,6 +152,7 @@ object FdroidRepo {
             apkUrl = r.url + best.file.name, apkSize = best.file.size, apkSha256 = best.file.sha256,
             versionName = best.manifest.versionName, versionCode = best.manifest.versionCode,
             ads = "Ads" in best.antiFeatures.keys, tracking = "Tracking" in best.antiFeatures.keys, nonFree = best.antiFeatures.keys.any { it.startsWith("NonFree") }, banner = m.featureGraphic.loc()?.name?.let { r.url + it }.orEmpty(), developer = m.authorName, tags = m.categories + listOfNotNull(r.name.takeIf { r.id != "fdroid" }), screenshots = shots, web = m.webSite.ifBlank { m.sourceCode },
+            extra = best.whatsNew.loc()?.takeIf { it.isNotBlank() }?.let { mapOf("whatsNew" to it.take(1500)) } ?: emptyMap(),
         )
     }
 }

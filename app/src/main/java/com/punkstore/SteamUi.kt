@@ -356,7 +356,7 @@ fun SteamUpdates(s: Store, onOpen: (String) -> Unit, onNav: (String) -> Unit = {
         if (upd.isNotEmpty()) {
             item { Box(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(Steam.corner.dp)).background(Brush.horizontalGradient(listOf(Steam.greenA, Steam.greenB))).clickable { upd.forEach { s.getOrUpdate(it, ctx) } }.padding(14.dp), contentAlignment = Alignment.Center) { Text(t("Tümünü güncelle (${upd.size})", "Update all (${upd.size})"), color = W, fontWeight = FontWeight.Bold, fontSize = 16.sp) } }
             items(upd, key = { it.pkg }) { a ->
-                AppRow(s, a, onOpen, onIgnore = { s.toggleIgnore(a) })
+                Column { AppRow(s, a, onOpen, onIgnore = { s.toggleIgnore(a) }); WhatsNew(s, a) }
             }
         }
         if (ign.isNotEmpty()) { item { H(t("Yoksayılan güncellemeler", "Ignored updates")) }; items(ign, key = { "i" + it.pkg }) { a -> AppRow(s, a, onOpen, onIgnore = { s.toggleIgnore(a) }, ignored = true) } }
@@ -477,6 +477,8 @@ fun SteamDetail(s: Store, item: AppItem, onBack: () -> Unit, onOpen: (String) ->
             }
             // ---- İSTEK LİSTESİ + eylemler: hepsi tek satırda, ikon üstte kısa etiket altta
             class Act(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val go: () -> Unit)
+            var qrOpen by remember { mutableStateOf(false) }
+            if (qrOpen) QrDialog(s, Qr.appLink(a), a.name) { qrOpen = false }
             val acts = buildList {
                 add(Act(if (s.isWished(a)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, t("İstek", "Wishlist")) { s.toggleWish(a) })
                 if (!s.isInstalled(a)) add(Act(Icons.Filled.VideogameAsset, if (a.pkg in s.libAdded) t("Kütüphane ✓", "Library ✓") else t("Kütüphane", "Library")) { s.toggleLibrary(a) })
@@ -484,6 +486,7 @@ fun SteamDetail(s: Store, item: AppItem, onBack: () -> Unit, onOpen: (String) ->
                 add(Act(if (a.pkg in s.pins) Icons.Filled.Star else Icons.Filled.StarBorder, if (a.pkg in s.pins) t("Favori ✓", "Pinned") else t("Favori", "Pin")) { s.togglePin(a) })
                 add(Act(Icons.Filled.Folder, t("Koleksiyon", "Collect")) { colDialog = true })
                 if (a.web.isNotBlank()) add(Act(Icons.Filled.OpenInBrowser, t("Web", "Web")) { web(a.web) })
+                add(Act(Icons.Filled.QrCode, "QR") { qrOpen = true })
                 add(Act(Icons.Filled.Share, t("Paylaş", "Share")) { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${a.name} — " + (if (a.source == "STEAM") a.web else "https://play.google.com/store/apps/details?id=${a.pkg}")), null)) })
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -547,6 +550,7 @@ fun SteamDetail(s: Store, item: AppItem, onBack: () -> Unit, onOpen: (String) ->
                     val fd = a.source == "FDROID"
                     Text(if (a.ads) "⚠ " + t("Reklam içeriyor", "Contains ads") else if (fd) "✓ " + t("F-Droid: reklam işaretlenmemiş", "F-Droid: no ads flagged") else "✓ " + t("Geliştirici reklam bildirmemiş (Google Play)", "No ads declared by the developer (Google Play)"), color = Steam.text, fontSize = 14.sp)
                     Text(if (a.tracking) "⚠ " + t("Kullanıcıyı izliyor (F-Droid uyarısı)", "Tracks users (F-Droid anti-feature)") else if (fd) "✓ " + t("F-Droid: izleme uyarısı yok", "F-Droid: no tracking anti-feature") else "? " + t("İzleyiciler bilinmiyor — Exodus raporuna bak", "Trackers unknown — see the Exodus report"), Modifier.padding(top = 4.dp), color = if (!a.tracking && !fd) Steam.dim else Steam.text, fontSize = 14.sp)
+                    TrackerScan(s, a)
                     Text("Exodus Privacy " + t("raporunu aç →", "report →"), Modifier.padding(top = 8.dp).clickable { web("https://reports.exodus-privacy.eu.org/en/reports/search/${a.pkg}/") }, color = Steam.link, fontSize = 14.sp)
                 }
             }
