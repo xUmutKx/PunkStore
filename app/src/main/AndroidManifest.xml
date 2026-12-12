@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -81,6 +82,30 @@
         <receiver android:name=".ReposMaterialWidget" android:exported="false" android:label="Punk Store My apps · Material">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_repos_material_info" />
+        </receiver>
+        <receiver android:name=".SalesWidget" android:exported="false" android:label="Punk Store Steam sales · Steam">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_sales_steam_info" />
+        </receiver>
+        <receiver android:name=".SalesMaterialWidget" android:exported="false" android:label="Punk Store Steam sales · Material">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_sales_material_info" />
+        </receiver>
+        <receiver android:name=".PlaytimeWidget" android:exported="false" android:label="Punk Store Play time · Steam">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_playtime_steam_info" />
+        </receiver>
+        <receiver android:name=".PlaytimeMaterialWidget" android:exported="false" android:label="Punk Store Play time · Material">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_playtime_material_info" />
+        </receiver>
+        <receiver android:name=".GamesWidget" android:exported="false" android:label="Punk Store My games · Steam">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_games_steam_info" />
+        </receiver>
+        <receiver android:name=".GamesMaterialWidget" android:exported="false" android:label="Punk Store My games · Material">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_games_material_info" />
         </receiver>
         <receiver android:name=".DlActionReceiver" android:exported="false" />
     </application>
