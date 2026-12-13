@@ -49,7 +49,19 @@ class MainActivity : ComponentActivity() {
         }
         val ok = u.scheme == "market" || (u.host ?: "").endsWith("play.google.com")
         val pkg = runCatching { u.getQueryParameter("id") }.getOrNull()?.trim()
+        // an app that asks for its own Play page (its update or "get it from Google Play" prompt) goes to the Play Store: opening it here looped back
+        if (ok && !pkg.isNullOrBlank() && selfLink(pkg)) {
+            val play = android.content.Intent(android.content.Intent.ACTION_VIEW, u).setPackage("com.android.vending").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { startActivity(play) }.isSuccess && !AppState.foreground) finish()
+            return
+        }
         if (ok && !pkg.isNullOrBlank() && pkg.matches(Regex("[A-Za-z0-9_.]+"))) store.linkPkg = pkg
+    }
+
+    /** The app that opened the link asks about its own page (or about the store): an update or "get it from Play" prompt. */
+    private fun selfLink(pkg: String): Boolean {
+        val from = runCatching { referrer?.host }.getOrNull().orEmpty()
+        return from == pkg || runCatching { callingPackage }.getOrNull() == pkg || pkg == packageName || intent?.hasExtra("callerId") == true || intent?.getBooleanExtra("overlay", false) == true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
