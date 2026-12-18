@@ -26,6 +26,8 @@ It's a fan project I build for fun. It has nothing to do with Valve. Licensed un
 
 **Awesome lists and other repos.** Curated GitHub lists (for example awesome-android and awesome-root) show up as their own sources, and other GitHub repos can be added to the store.
 
+**Widgets.** Updates waiting (with Update all), downloads, my apps, Steam sales, play time, my games, wishlist and recent, each in the Steam look and in Material.
+
 **Small stuff.** Wishlist, collections, pinned apps, a Tinder-style Discover screen, levels and achievements, update notifications, backup and restore.
 
 ## Screenshots

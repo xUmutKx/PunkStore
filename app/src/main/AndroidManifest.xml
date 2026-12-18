@@ -107,6 +107,22 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_games_material_info" />
         </receiver>
+        <receiver android:name=".WishlistWidget" android:exported="false" android:label="Punk Store Wishlist · Steam">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wishlist_steam_info" />
+        </receiver>
+        <receiver android:name=".WishlistMaterialWidget" android:exported="false" android:label="Punk Store Wishlist · Material">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wishlist_material_info" />
+        </receiver>
+        <receiver android:name=".RecentWidget" android:exported="false" android:label="Punk Store Recent · Steam">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_recent_steam_info" />
+        </receiver>
+        <receiver android:name=".RecentMaterialWidget" android:exported="false" android:label="Punk Store Recent · Material">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_recent_material_info" />
+        </receiver>
         <receiver android:name=".DlActionReceiver" android:exported="false" />
     </application>
 </manifest>

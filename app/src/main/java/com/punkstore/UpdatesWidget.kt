@@ -71,7 +71,7 @@ object PunkWidgets {
     private fun open(c: Context) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     fun views(c: Context, kind: String, material: Boolean): RemoteViews {
-        if (kind == "sales" || kind == "playtime" || kind == "games") return SteamWidgets.views(c, kind, material)
+        if (kind in SteamWidgets.kindNames) return SteamWidgets.views(c, kind, material)
         val sp = p(c)
         val bg = if (material) R.drawable.widget_bg_material else R.drawable.widget_bg_steam
         val text = if (material) c.getColor(R.color.wm_text) else Color.WHITE
