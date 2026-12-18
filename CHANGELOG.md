@@ -1,6 +1,9 @@
 # Changelog
 
-## Next (not released; also in Pulse's Punk Store)
+## 1.02
+- Notifications: the permission is asked once, on the first start. "Don't allow", Back or a tap outside is taken as the answer and the window does not come back on every start. Turning on "Auto-check and notify" or "Sale alarm" asks again, or opens the notification settings when Android no longer shows the window.
+- Two new widgets in the Steam look (and Material): Wishlist, with the price and the cut of each item, and Recent, the library's recent shelf with a Play / Open button.
+- Widgets: app icons sit whole in their tile instead of being cut to a strip.
 - Windows looks from Pulse: Microsoft Store (Windows 11), Windows 10 Store, Windows 7, Windows XP and Windows 95. The Windows 11 one has the Mica background, the navigation rail on the left, the Fluent title bar with the search box and Microsoft Store headings.
 - Theme picker: one row in the settings opens a window with a collapsible section per family (Steam, Windows, Android) and a live preview of every theme.
 - Search in the Windows 11 look: search words first, then the apps with their icon and kind, as in the Microsoft Store.
